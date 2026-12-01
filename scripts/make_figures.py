@@ -306,7 +306,7 @@ def fig_cost(ctx: Context):
          ("peak_memory_mb", "Peak GPU memory (MB)", 1.0),
          ("adapter_params", "Adapter parameters (M)", 1e-6)],
     ):
-        vals = [core[core.method == m][col].dropna() * scale for m in methods]
+        vals = [rel[rel.method == m][col].dropna() * scale for m in methods]
         ax.bar(
             range(len(methods)),
             [v.mean() for v in vals],

@@ -195,7 +195,8 @@ def main() -> int:
             f"dangling: {bad_xref or 'none'}")
 
     # R8 code availability with a working repo URL and dataset URLs
-    a.check(bool(re.search(r"Code Availability", joined, re.I)), "R8a code availability section", "")
+    avail = re.search(r"^Code (and Data )?Availability$", joined, re.I | re.M)
+    a.check(bool(avail), "R8a code availability section", avail.group(0) if avail else "none")
     repo = re.search(r"https://github\.com/[\w.-]+/[\w.-]+", joined)
     a.check(bool(repo), "R8b public GitHub link", repo.group(0) if repo else "none")
     a.check(bool(re.search(r"huggingface\.co/datasets|gluebenchmark|super\.gluebenchmark", joined)),
