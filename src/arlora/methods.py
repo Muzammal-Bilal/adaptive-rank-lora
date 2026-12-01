@@ -147,11 +147,6 @@ def _assert_ranks(peft_model: nn.Module, alloc: Allocation) -> None:
         if hasattr(module, "lora_A") and hasattr(module.lora_A, "keys"):
             for adapter in module.lora_A:
                 realised[name] = module.lora_A[adapter].out_features
-            continue
-
-    requested = {}
-    for full_name, r in alloc.ranks.items():
-        requested[full_name.split(".")[-1] + "|" + full_name] = r
 
     if len(realised) != len(alloc.ranks):
         raise RuntimeError(

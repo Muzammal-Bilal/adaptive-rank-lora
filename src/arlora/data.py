@@ -32,23 +32,26 @@ class TaskSpec:
         return self.hf_config or self.name
 
 
+# Epoch counts are set by the Kaggle quota: 30 GPU-hours per week has to cover the
+# main grid, a rank sweep, the low-budget study and the ablations. Published GLUE
+# recipes use up to 20 epochs on the small tasks; the shortfall is a stated limitation.
 TASKS: dict[str, TaskSpec] = {
-    "rte": TaskSpec("rte", "glue", ("sentence1", "sentence2"), 2, "accuracy", epochs=20),
-    "mrpc": TaskSpec("mrpc", "glue", ("sentence1", "sentence2"), 2, "f1", ("accuracy",), epochs=20),
+    "rte": TaskSpec("rte", "glue", ("sentence1", "sentence2"), 2, "accuracy", epochs=10),
+    "mrpc": TaskSpec("mrpc", "glue", ("sentence1", "sentence2"), 2, "f1", ("accuracy",), epochs=10),
     "stsb": TaskSpec(
         "stsb", "glue", ("sentence1", "sentence2"), 1, "pearson", ("spearman",),
-        epochs=20, is_regression=True,
+        epochs=10, is_regression=True,
     ),
-    "cola": TaskSpec("cola", "glue", ("sentence",), 2, "matthews", ("accuracy",), epochs=15),
-    "sst2": TaskSpec("sst2", "glue", ("sentence",), 2, "accuracy", epochs=5),
+    "cola": TaskSpec("cola", "glue", ("sentence",), 2, "matthews", ("accuracy",), epochs=10),
+    "sst2": TaskSpec("sst2", "glue", ("sentence",), 2, "accuracy", epochs=3),
     "cb": TaskSpec(
         "cb", "super_glue", ("premise", "hypothesis"), 3, "f1_macro", ("accuracy",),
-        max_length=256, epochs=20,
+        max_length=256, epochs=15,
     ),
-    "wic": TaskSpec("wic", "super_glue", ("sentence1", "sentence2"), 2, "accuracy", epochs=20),
+    "wic": TaskSpec("wic", "super_glue", ("sentence1", "sentence2"), 2, "accuracy", epochs=10),
     "boolq": TaskSpec(
         "boolq", "super_glue", ("question", "passage"), 2, "accuracy",
-        max_length=256, epochs=10, batch_size=16,
+        max_length=256, epochs=5, batch_size=16,
     ),
 }
 
@@ -60,13 +63,18 @@ _REPO_CANDIDATES = {
 
 
 def _load_raw(spec: TaskSpec) -> DatasetDict:
+    """Try each known repository id.
+
+    ``trust_remote_code`` is required by datasets<3 for the script-based SuperGLUE
+    repositories and was removed in datasets>=4, so both call styles are attempted.
+    """
     errors = []
     for repo in _REPO_CANDIDATES[spec.benchmark]:
-        for trust in (False, True):
+        for kwargs in ({}, {"trust_remote_code": True}):
             try:
-                return load_dataset(repo, spec.config_name, trust_remote_code=trust)
+                return load_dataset(repo, spec.config_name, **kwargs)
             except Exception as exc:  # noqa: BLE001 - surface every attempt if all fail
-                errors.append(f"{repo} (trust_remote_code={trust}): {exc}")
+                errors.append(f"{repo} {kwargs or '{}'}: {type(exc).__name__}: {exc}")
     raise RuntimeError(
         f"Could not load {spec.benchmark}/{spec.config_name}. Attempts:\n  " + "\n  ".join(errors)
     )

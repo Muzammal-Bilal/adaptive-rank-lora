@@ -21,7 +21,10 @@ from torch.utils.data import DataLoader
 
 from .utils import TargetModule
 
-SIGNALS = ("erank", "sensitivity", "erank_x_sens", "nuclear", "uniform")
+SIGNALS = ("erank", "sensitivity", "erank_x_sens", "nuclear", "uniform", "depth")
+
+# Signals that need no gradients at all, so the probe can be skipped entirely.
+GRADIENT_FREE_SIGNALS = ("uniform", "depth")
 
 
 @dataclass
@@ -132,6 +135,22 @@ def run_probe(
     )
 
 
+def heuristic_scores(targets: list[TargetModule], signal: str) -> dict[str, float]:
+    """Scores available without measuring anything.
+
+    ``depth`` is the control for the strongest pattern the probe produces: measured
+    effective rank decays with depth, so a linear decay in layer index reproduces the
+    shape of the allocation for free. Any benefit AR-LoRA claims over this baseline is
+    benefit attributable to measurement rather than to the depth prior.
+    """
+    if signal == "uniform":
+        return {t.name: 1.0 for t in targets}
+    if signal == "depth":
+        n_layers = max(t.layer for t in targets) + 1
+        return {t.name: float(n_layers - t.layer) for t in targets}
+    raise ValueError(f"{signal!r} is not gradient-free; run the probe instead.")
+
+
 def _combine(
     signal: str,
     targets: list[TargetModule],
@@ -149,7 +168,7 @@ def _combine(
         return {t.name: eranks[t.name] * sens[t.name] * t.cost for t in targets}
     if signal == "erank_x_sens":
         return {t.name: eranks[t.name] * sens[t.name] for t in targets}
-    return {t.name: 1.0 for t in targets}
+    return heuristic_scores(targets, signal)
 
 
 def _is_head(name: str) -> bool:

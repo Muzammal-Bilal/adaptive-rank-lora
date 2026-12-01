@@ -1,0 +1,79 @@
+{
+  "config": {
+    "task": "cb",
+    "method": "arlora",
+    "seed": 1,
+    "model_name": "prajjwal1/bert-tiny",
+    "r_ref": 8,
+    "alpha_ref": 16,
+    "r_min": 2,
+    "r_max": null,
+    "alpha_mode": "proportional",
+    "probe_signal": "erank",
+    "probe_batches": 4,
+    "probe_head_warmup": 2,
+    "lr": 0.0005,
+    "head_lr": null,
+    "epochs": null,
+    "batch_size": 8,
+    "eval_batch_size": 16,
+    "weight_decay": 0.01,
+    "warmup_ratio": 0.06,
+    "grad_clip": 1.0,
+    "dropout": 0.0,
+    "train_n": null,
+    "max_steps": 12,
+    "evals_per_run": 2,
+    "precision": "fp32",
+    "tag": "smoke",
+    "output_dir": "results/smoke"
+  },
+  "test_metrics": {
+    "accuracy": 0.5,
+    "f1_macro": 0.2222222222222222
+  },
+  "dev_metrics": {
+    "accuracy": 0.6,
+    "f1_macro": 0.25
+  },
+  "primary": 0.2222222222222222,
+  "adapter_params": 36736,
+  "allocation": {
+    "encoder.layer.0.attention.self.query": 16,
+    "encoder.layer.0.attention.self.key": 16,
+    "encoder.layer.0.attention.self.value": 10,
+    "encoder.layer.0.attention.output.dense": 9,
+    "encoder.layer.0.intermediate.dense": 14,
+    "encoder.layer.0.output.dense": 8,
+    "encoder.layer.1.attention.self.query": 3,
+    "encoder.layer.1.attention.self.key": 4,
+    "encoder.layer.1.attention.self.value": 5,
+    "encoder.layer.1.attention.output.dense": 3,
+    "encoder.layer.1.intermediate.dense": 5,
+    "encoder.layer.1.output.dense": 4
+  },
+  "eranks": {
+    "encoder.layer.0.attention.self.query": 51.2948,
+    "encoder.layer.0.attention.self.key": 51.935,
+    "encoder.layer.0.attention.self.value": 31.7011,
+    "encoder.layer.0.attention.output.dense": 31.2342,
+    "encoder.layer.0.intermediate.dense": 44.3099,
+    "encoder.layer.0.output.dense": 26.406,
+    "encoder.layer.1.attention.self.query": 9.4872,
+    "encoder.layer.1.attention.self.key": 13.2282,
+    "encoder.layer.1.attention.self.value": 15.69,
+    "encoder.layer.1.attention.output.dense": 11.9942,
+    "encoder.layer.1.intermediate.dense": 16.3198,
+    "encoder.layer.1.output.dense": 12.075
+  },
+  "probe_seconds": 0.9567723274230957,
+  "train_seconds": 1.7771646976470947,
+  "peak_memory_mb": 0.0,
+  "steps": 12,
+  "diverged": false,
+  "notes": "",
+  "extra": {
+    "budget_utilisation": 0.9965277777777778,
+    "probe_signal": "erank"
+  }
+}

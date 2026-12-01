@@ -1,0 +1,63 @@
+{
+  "config": {
+    "task": "cb",
+    "method": "lora",
+    "seed": 1,
+    "model_name": "prajjwal1/bert-tiny",
+    "r_ref": 8,
+    "alpha_ref": 16,
+    "r_min": 2,
+    "r_max": null,
+    "alpha_mode": "proportional",
+    "probe_signal": "erank",
+    "probe_batches": 4,
+    "probe_head_warmup": 2,
+    "lr": 0.0005,
+    "head_lr": null,
+    "epochs": null,
+    "batch_size": 8,
+    "eval_batch_size": 16,
+    "weight_decay": 0.01,
+    "warmup_ratio": 0.06,
+    "grad_clip": 1.0,
+    "dropout": 0.0,
+    "train_n": null,
+    "max_steps": 12,
+    "evals_per_run": 2,
+    "precision": "fp32",
+    "tag": "smoke",
+    "output_dir": "results/smoke"
+  },
+  "test_metrics": {
+    "accuracy": 0.6607142857142857,
+    "f1_macro": 0.4525030525030525
+  },
+  "dev_metrics": {
+    "accuracy": 0.72,
+    "f1_macro": 0.49335863377609107
+  },
+  "primary": 0.4525030525030525,
+  "adapter_params": 36864,
+  "allocation": {
+    "encoder.layer.0.attention.self.query": 8,
+    "encoder.layer.0.attention.self.key": 8,
+    "encoder.layer.0.attention.self.value": 8,
+    "encoder.layer.0.attention.output.dense": 8,
+    "encoder.layer.0.intermediate.dense": 8,
+    "encoder.layer.0.output.dense": 8,
+    "encoder.layer.1.attention.self.query": 8,
+    "encoder.layer.1.attention.self.key": 8,
+    "encoder.layer.1.attention.self.value": 8,
+    "encoder.layer.1.attention.output.dense": 8,
+    "encoder.layer.1.intermediate.dense": 8,
+    "encoder.layer.1.output.dense": 8
+  },
+  "eranks": null,
+  "probe_seconds": 0.0,
+  "train_seconds": 2.3121590614318848,
+  "peak_memory_mb": 0.0,
+  "steps": 12,
+  "diverged": false,
+  "notes": "",
+  "extra": {}
+}

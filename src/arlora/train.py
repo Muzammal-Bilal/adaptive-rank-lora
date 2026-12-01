@@ -21,7 +21,7 @@ from transformers import DataCollatorWithPadding, get_linear_schedule_with_warmu
 from .data import TASKS, build_datasets
 from .methods import build_model, load_backbone, load_tokenizer
 from .metrics import compute_metrics
-from .probe import run_probe
+from .probe import GRADIENT_FREE_SIGNALS, ProbeResult, heuristic_scores, run_probe
 from .utils import count_adapter_params, discover_target_modules, pick_device, set_seed
 
 
@@ -126,20 +126,25 @@ def run(cfg: RunConfig) -> RunResult:
     probe_result = None
     probe_seconds = 0.0
     if cfg.method == "arlora":
-        probe_loader = _make_loader(ds["train"], collator, batch_size, True, cfg.seed + 1)
-        probe_result = run_probe(
-            base,
-            probe_loader,
-            targets,
-            device,
-            n_batches=min(cfg.probe_batches, steps_per_epoch * 4),
-            signal=cfg.probe_signal,
-            head_warmup_steps=cfg.probe_head_warmup,
-        )
-        probe_seconds = probe_result.seconds
-        # The probe trained the head, so restore a pristine backbone for training.
-        base = load_backbone(cfg.model_name, spec.num_labels, spec.is_regression)
-        targets = discover_target_modules(base)
+        if cfg.probe_signal in GRADIENT_FREE_SIGNALS:
+            probe_result = ProbeResult(
+                scores=heuristic_scores(targets, cfg.probe_signal), eranks={}, sensitivities={}
+            )
+        else:
+            probe_loader = _make_loader(ds["train"], collator, batch_size, True, cfg.seed + 1)
+            probe_result = run_probe(
+                base,
+                probe_loader,
+                targets,
+                device,
+                n_batches=min(cfg.probe_batches, steps_per_epoch * 4),
+                signal=cfg.probe_signal,
+                head_warmup_steps=cfg.probe_head_warmup,
+            )
+            probe_seconds = probe_result.seconds
+            # The probe trained the head, so restore a pristine backbone for training.
+            base = load_backbone(cfg.model_name, spec.num_labels, spec.is_regression)
+            targets = discover_target_modules(base)
 
     built = build_model(
         cfg.method,
@@ -257,7 +262,7 @@ def run(cfg: RunConfig) -> RunResult:
         ),
         eranks=(
             {k.split(".", 1)[-1]: round(v, 4) for k, v in probe_result.eranks.items()}
-            if probe_result
+            if probe_result and probe_result.eranks
             else None
         ),
         probe_seconds=probe_seconds,

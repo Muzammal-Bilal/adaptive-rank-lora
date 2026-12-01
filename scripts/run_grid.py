@@ -24,7 +24,10 @@ sys.path.insert(0, str(ROOT / "src"))
 from arlora.train import RunConfig, run  # noqa: E402
 
 CORE_TASKS = ["cb", "rte", "mrpc", "stsb", "cola", "wic", "boolq"]
-SMALL_TASKS = ["cb", "rte", "mrpc", "cola"]
+# BoolQ is excluded from the sweep and ablations: at 8.5k examples and 256 tokens it
+# costs more than the four small tasks combined.
+SWEEP_TASKS = ["cb", "rte", "mrpc", "stsb", "cola", "wic"]
+SMALL_TASKS = ["cb", "rte", "cola"]
 DEFAULT_SEEDS = [1, 2, 3, 4, 5]
 
 
@@ -35,7 +38,7 @@ def grid_core(seeds):
 
 def grid_sweep(seeds):
     """Tuned fixed-rank baseline: the 'hidden baseline' the 2026 audits demand."""
-    for task, r, seed in product(CORE_TASKS, [2, 4, 16], seeds[:2]):
+    for task, r, seed in product(SWEEP_TASKS, [2, 4, 16], seeds[:2]):
         yield RunConfig(task=task, method="lora", r_ref=r, alpha_ref=2 * r, seed=seed)
 
 
@@ -53,13 +56,18 @@ def grid_budget(seeds):
 
 
 def grid_ablate(seeds):
-    for task, seed in product(SMALL_TASKS, seeds[:3]):
-        for signal in ["sensitivity", "erank_x_sens", "nuclear"]:
+    for task, seed in product(SMALL_TASKS, seeds[:2]):
+        # Which signal? 'depth' is the free heuristic that reproduces the shape of the
+        # measured allocation, so it bounds how much the probe itself is worth.
+        for signal in ["sensitivity", "erank_x_sens", "nuclear", "depth", "uniform"]:
             yield RunConfig(task=task, method="arlora", probe_signal=signal, seed=seed, tag=signal)
         yield RunConfig(task=task, method="arlora", r_min=1, seed=seed, tag="rmin1")
         yield RunConfig(task=task, method="arlora", alpha_mode="fixed", seed=seed, tag="alphafixed")
         for nb in [8, 16, 32]:
             yield RunConfig(task=task, method="arlora", probe_batches=nb, seed=seed, tag=f"probe{nb}")
+        # Does the randomly initialised head contaminate the probe?
+        for hw in [0, 100]:
+            yield RunConfig(task=task, method="arlora", probe_head_warmup=hw, seed=seed, tag=f"hw{hw}")
 
 
 def grid_full(seeds):

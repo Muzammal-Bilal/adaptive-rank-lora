@@ -47,7 +47,12 @@ def allocate(
     alpha_ref: int = 16,
     alpha_mode: str = "proportional",
 ) -> Allocation:
-    """Distribute a fixed parameter budget across modules in proportion to their score.
+    """Set each module's rank proportional to its score, scaled to fit the budget.
+
+    The ideal rank is ``r_i = k * s_i`` where ``k`` is chosen so that
+    ``sum(cost_i * r_i)`` equals the fixed-rank LoRA parameter count. A uniform score
+    therefore reproduces plain LoRA exactly, which is what makes the ``uniform`` probe
+    signal a valid control in the ablation.
 
     Greedy water-filling: every module starts at ``r_min`` and the next unit of rank
     always goes to whichever module currently sits furthest below its ideal rank.
@@ -60,18 +65,19 @@ def allocate(
     costs = {t.name: t.cost for t in targets}
     budget = sum(costs.values()) * r_ref
 
-    total = sum(max(scores[t.name], 0.0) for t in targets)
-    if total <= 0:
-        shares = {t.name: 1.0 / len(targets) for t in targets}
-    else:
-        shares = {t.name: max(scores[t.name], 0.0) / total for t in targets}
+    raw = {t.name: max(scores[t.name], 0.0) for t in targets}
+    weighted = sum(costs[n] * s for n, s in raw.items())
+    if weighted <= 0:
+        raw = {t.name: 1.0 for t in targets}
+        weighted = sum(costs.values())
+    scale = budget / weighted
 
     ranks = {t.name: r_min for t in targets}
     used = sum(costs[t.name] * r_min for t in targets)
     if used > budget:
         raise ValueError(f"Floor r_min={r_min} needs {used} params but the budget is {budget}.")
 
-    ideal = {t.name: shares[t.name] * budget / costs[t.name] for t in targets}
+    ideal = {t.name: scale * raw[t.name] for t in targets}
 
     while True:
         best, best_deficit = None, 0.0
