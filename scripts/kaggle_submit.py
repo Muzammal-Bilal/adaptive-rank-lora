@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -211,20 +212,21 @@ def cmd_plan(_args) -> int:
     return 0
 
 
+def stage(job: Job, username: str) -> Path:
+    """Write the notebook and metadata Kaggle's CLI uploads from."""
+    d = ROOT / "notebooks" / "_staging" / job.name
+    d.mkdir(parents=True, exist_ok=True)
+    meta = kernel_metadata(job, username)
+    (d / meta["code_file"]).write_text(json.dumps(build_notebook(job), indent=1), encoding="utf-8")
+    (d / "kernel-metadata.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    return d
+
+
 def cmd_push(args) -> int:
     username = get_username()
     jobs = [BY_NAME[args.job]] if args.job else list(JOBS)
-    staging = ROOT / "notebooks" / "_staging"
     for job in jobs:
-        d = staging / job.name
-        d.mkdir(parents=True, exist_ok=True)
-        (d / f"arlora_{job.name}.ipynb").write_text(
-            json.dumps(build_notebook(job), indent=1), encoding="utf-8"
-        )
-        (d / "kernel-metadata.json").write_text(
-            json.dumps(kernel_metadata(job, username), indent=2), encoding="utf-8"
-        )
-        proc = run_kaggle(["kernels", "push", "-p", str(d)], check=False)
+        proc = run_kaggle(["kernels", "push", "-p", str(stage(job, username))], check=False)
         print(f"[{job.name}] {proc.stdout.strip() or proc.stderr.strip()}")
     return 0
 
@@ -279,6 +281,66 @@ def cmd_wait(args) -> int:
     return 1
 
 
+MAX_CONCURRENT = 2  # Kaggle's batch GPU session limit
+
+
+def _status_word(username: str, job: Job) -> str:
+    """Extract the KernelWorkerStatus token.
+
+    Matching loose keywords is unsafe: a 404 for a kernel that was never pushed
+    reads 'Client Error: Not Found', which would be misread as a failed run.
+    """
+    proc = run_kaggle(["kernels", "status", f"{username}/{slug_for(job)}"], check=False)
+    text = (proc.stdout or "") + (proc.stderr or "")
+    m = re.search(r"KernelWorkerStatus\.(\w+)", text)
+    return m.group(1).lower() if m else "absent"
+
+
+def cmd_orchestrate(args) -> int:
+    """Keep both GPU slots busy, in priority order, fetching results as they land."""
+    username = get_username()
+    jobs = [j for j in JOBS if j.name in args.jobs] if args.jobs else list(JOBS)
+    fetched: set[str] = set()
+    deadline = time.time() + args.timeout_min * 60
+
+    while time.time() < deadline:
+        states = {j.name: _status_word(username, j) for j in jobs}
+        active = [n for n, s in states.items() if s in ("running", "queued")]
+        done = [n for n, s in states.items() if s in ("complete", "error")]
+
+        for name in done:
+            if name in fetched:
+                continue
+            job = BY_NAME[name]
+            if states[name] == "complete":
+                cmd_fetch(argparse.Namespace(job=name))
+            else:
+                print(f"[{name}] ERROR - inspect with: kaggle kernels output {username}/{slug_for(job)}")
+            fetched.add(name)
+
+        for job in jobs:
+            if len(active) >= MAX_CONCURRENT:
+                break
+            if states[job.name] != "absent":
+                continue
+            proc = run_kaggle(["kernels", "push", "-p", str(stage(job, username))], check=False)
+            out = (proc.stdout or proc.stderr).strip().splitlines()[-1:]
+            print(f"[{job.name}] push: {out[0] if out else 'no output'}")
+            if "successfully pushed" in (proc.stdout or "").lower():
+                active.append(job.name)
+
+        remaining = [j.name for j in jobs if states[j.name] not in ("complete", "error")]
+        stamp = time.strftime("%H:%M:%S")
+        print(f"{stamp} active={active} done={sorted(fetched)} remaining={remaining}", flush=True)
+        if not remaining:
+            print("All jobs finished.")
+            return 0
+        time.sleep(args.poll_sec)
+
+    print("Orchestrator timed out; rerun to continue.")
+    return 1
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -292,6 +354,12 @@ def main() -> int:
     p.add_argument("--poll-sec", type=int, default=120)
     p.add_argument("--timeout-min", type=int, default=720)
     p.set_defaults(fn=cmd_wait)
+
+    p = sub.add_parser("orchestrate")
+    p.add_argument("--jobs", nargs="+", choices=sorted(BY_NAME))
+    p.add_argument("--poll-sec", type=int, default=240)
+    p.add_argument("--timeout-min", type=int, default=1200)
+    p.set_defaults(fn=cmd_orchestrate)
     args = ap.parse_args()
     return args.fn(args)
 
