@@ -92,7 +92,9 @@ def fig_workflow(ctx: Context):
                 edgecolor="#333333", facecolor=fc,
             )
         )
-        ax.text(x + w / 2, y + h / 2, text, ha="center", va="center", fontsize=fontsize, wrap=True)
+        # No wrap=True: it breaks lines inside $...$ and mathtext then renders literally.
+        ax.text(x + w / 2, y + h / 2, text, ha="center", va="center", fontsize=fontsize,
+                linespacing=1.6)
 
     def arrow(x1, y1, x2, y2):
         ax.add_patch(
@@ -104,19 +106,20 @@ def fig_workflow(ctx: Context):
     box(3.6, 5.9, 2.7, 1.0, "Task data\n(GLUE / SuperGLUE)", "#E8EEF7")
 
     box(0.3, 4.0, 5.9, 1.4,
-        "Stage 1  Gradient probe (one-shot, before training)\n"
-        r"warm up head, then $G_i=\frac{1}{N_b}\sum_b \partial\mathcal{L}_b/\partial W^{(i)}$",
+        "Stage 1   Gradient probe (one-shot, before training)\n"
+        "warm up the head, freeze everything, accumulate\n"
+        r"$G_i=\frac{1}{N_b}\sum_b \partial\mathcal{L}_b/\partial W_0^{(i)}$",
         "#DCEAD9")
     box(6.9, 4.0, 2.8, 1.4,
         "Spectral entropy\n"
-        r"$\rho_i=\exp\left(-\sum_k p_k \log p_k\right)$" "\n"
+        r"$\rho_i=\exp(-\sum_k p_k \log p_k)$" "\n"
         r"$p_k=\sigma_k/\sum_j \sigma_j$",
         "#DCEAD9")
 
     box(0.3, 2.1, 5.9, 1.4,
-        "Stage 2  Budget-constrained water-filling\n"
-        r"$r_i=\mathrm{clip}(\kappa\rho_i,\ r_{\min},\ r_{\max})$,"
-        r"  $\sum_i c_i r_i = \sum_i c_i r_{\mathrm{ref}}$",
+        "Stage 2   Budget-constrained water-filling\n"
+        r"$r_i^*=\kappa\rho_i$, clipped to $[r_{\min},\,r_{\max}]$" "\n"
+        r"budget held fixed: $\sum_i c_i r_i=\sum_i c_i r_{\mathrm{ref}}$",
         "#F7E8D8")
     box(6.9, 2.1, 2.8, 1.4, "Rank floor $r_{\\min}\\geq 2$\nno module can collapse", "#F7E8D8")
 

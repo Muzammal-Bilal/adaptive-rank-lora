@@ -89,6 +89,10 @@ python scripts/aggregate.py
 
 # 6. Regenerate every figure and table in the paper
 python scripts/make_figures.py
+
+# 7. Rebuild the manuscript, then check it against the submission requirements
+python scripts/build_paper.py
+python scripts/audit_paper.py
 ```
 
 Each grid is resumable. Re-running the same command skips any configuration that
@@ -109,13 +113,32 @@ src/arlora/
   metrics.py     Task metrics computed locally
   stats.py       Paired bootstrap and Wilcoxon signed-rank tests
 scripts/
-  run_grid.py    Resumable experiment grids
-  aggregate.py   Collect run JSONs into results/all_runs.csv
-  make_figures.py Regenerate all figures and LaTeX/Markdown tables
-notebooks/
-  kaggle_runner.ipynb  Kaggle entry point
-results/runs/    One JSON per run (config, metrics, allocation, timing, memory)
+  run_grid.py      Resumable experiment grids
+  aggregate.py     Collect run JSONs into results/all_runs.csv and run the tests
+  make_figures.py  Regenerate every figure and the CSV tables
+  build_paper.py   Assemble the manuscript .docx from the measured results
+  audit_paper.py   30 checks mapping the manuscript to the submission requirements
+  inspect_probe.py Dump probe effective ranks and the induced allocation
+  kaggle_submit.py Push, poll and fetch the grids as Kaggle GPU kernels
+  smoke_test.py    Fast end-to-end check before spending GPU quota
+paper/
+  literature.py      The 25 references and the related-work study table
+  results_facade.py  Read-only accessors over results/; returns 'n/a', never a guess
+  sections.py        The manuscript text, generated against the facade
+tests/             Allocator and effective-rank invariants (pytest)
+results/runs/      One JSON per run (config, metrics, allocation, timing, memory)
 ```
+
+## Verifying the allocator
+
+```bash
+pytest tests -q
+```
+
+The tests pin the properties the method depends on: the allocation never exceeds the
+LoRA parameter budget, never falls below the floor or above the cap, is monotone in
+the score, and **reduces exactly to plain LoRA when the measured signal is uniform**.
+That last property is what makes the `uniform` ablation a true control.
 
 ## Reporting
 

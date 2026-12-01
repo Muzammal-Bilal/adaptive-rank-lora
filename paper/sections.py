@@ -474,11 +474,30 @@ def results(p, R: Results):
             f"induced allocation ranges from rank {ps['rank_min']} to rank {ps['rank_max']} "
             f"against a uniform reference of 8. The dominant pattern is a decline with depth: "
             f"early blocks receive the largest budgets and the final blocks fall to the floor. "
-            f"The Pearson correlation between effective rank and the log sensitivity score used "
-            f"by prior work is {ps['corr_with_sensitivity']:.2f}, confirming that the two "
-            f"statistics order modules differently and that the choice of signal is a real "
-            f"design decision rather than a reparameterisation. {p.fig('erank')} shows the "
-            f"measured structure and {p.fig('alloc')} the allocation it induces."
+            f"{p.fig('erank')} shows the measured structure and {p.fig('alloc')} the "
+            f"allocation it induces."
+        )
+        r_sens = ps["corr_with_sensitivity"]
+        strength = ("strongly" if abs(r_sens) >= 0.7 else
+                    "moderately" if abs(r_sens) >= 0.4 else "weakly")
+        p.para(
+            f"The relationship between the two candidate signals is the substantive finding. "
+            f"The Pearson correlation between effective rank and the log first-order "
+            f"sensitivity score used by AdaLoRA, ElaLoRA and GoRA is {r_sens:.2f}, "
+            + (f"that is, the two statistics are {strength} anti-correlated: the modules that "
+               f"carry the largest gradients are largely the ones whose gradients are most "
+               f"concentrated, and a sensitivity-driven allocator therefore spends budget close "
+               f"to where a dimensionality-driven one withholds it. "
+               if r_sens < -0.2 else
+               f"so the two statistics are only {strength} related and order modules "
+               f"differently. ")
+            + f"Part of this is depth: sensitivity rises towards the output while measured "
+              f"dimensionality falls. That shared confound does not dissolve the distinction, "
+              f"because the two signals disagree within a layer as well, but it is the reason "
+              f"Section 5.6 includes a depth-only heuristic as an explicit control. The "
+              f"practical consequence is that the choice of signal is a real design decision "
+              f"with a measurable effect on where parameters are spent, not a "
+              f"reparameterisation of the same ordering."
         )
     else:
         p.para(f"Probe records were not available when this document was generated; "
@@ -882,9 +901,12 @@ def conclusion(p, R: Results):
         "floor that makes the documented low-budget collapse structurally impossible, and "
         + (f"trains in {oh:.2f} times the wall-clock time of plain LoRA. "
            if not np.isnan(oh) else "adds no per-step training overhead. ")
-        + "Measured effective rank proves strongly non-uniform across an encoder and only "
-        "weakly correlated with the sensitivity scores the literature relies on, which makes "
-        "the choice of allocation signal a substantive and so far unexamined design decision. "
+        + "Measured effective rank proves strongly non-uniform across an encoder and "
+        + (f"correlates with the sensitivity score the literature relies on at "
+           f"r = {R.probe_summary()['corr_with_sensitivity']:.2f}, "
+           if R.probe_summary() else "is not redundant with the sensitivity score, ")
+        + "which makes the choice of allocation signal a substantive and so far unexamined "
+        "design decision. "
         "Consistent with recent audits, accuracy differences between allocation strategies at "
         "this task scale are small once the fixed-rank baseline is properly tuned; the "
         "reproducible gains are in cost and robustness. Extending the measurement to "
