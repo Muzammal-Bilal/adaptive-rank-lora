@@ -284,7 +284,39 @@ def cmd_fetch(args) -> int:
             shutil.copy2(src, dest / src.name)
             copied += 1
         print(f"[{job.name}] fetched {copied} run files")
+        for src in tmp.rglob("_failures_*.json"):
+            fails = json.loads(src.read_text(encoding="utf-8"))
+            if fails:
+                kinds = sorted({v.split("(")[0] for v in fails.values()})
+                print(f"[{job.name}] {len(fails)} runs FAILED: {', '.join(kinds)}")
+        if copied and not args.no_commit:
+            publish_results(job.name)
     return 0
+
+
+def publish_results(label: str) -> None:
+    """Commit fetched records so the next kernel can skip them.
+
+    A Kaggle session starts with an empty output directory, so this is the only
+    channel through which completed work survives into the next session.
+    """
+    git = shutil.which("git")
+    if not git:
+        return
+    steps = [
+        [git, "add", "results/runs"],
+        [git, "commit", "-q", "-m", f"Add fetched run records from {label}"],
+        [git, "push", "-q", "origin", "HEAD"],
+    ]
+    for cmd in steps:
+        proc = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+        if proc.returncode != 0:
+            msg = (proc.stderr or proc.stdout).strip().splitlines()
+            if msg and "nothing to commit" in msg[-1]:
+                return
+            print(f"[publish] {' '.join(cmd[1:3])} failed: {msg[-1] if msg else ''}")
+            return
+    print(f"[publish] committed and pushed run records from {label}")
 
 
 def cmd_wait(args) -> int:
@@ -306,6 +338,29 @@ def cmd_wait(args) -> int:
 MAX_CONCURRENT = 2  # Kaggle's batch GPU session limit
 
 
+def pending_runs(job: Job) -> list[str]:
+    """Which of this job's runs still have no record locally.
+
+    Kernel status is not a sufficient signal: a kernel can report COMPLETE having
+    produced only part of its grid, which is exactly what a mid-grid crash or a
+    time-budget stop looks like. Driving off missing records instead means a job
+    is re-pushed until its runs actually exist.
+    """
+    sys.path.insert(0, str(ROOT / "scripts"))
+    from run_grid import GRIDS, result_path
+
+    have = {p.name for p in (ROOT / "results" / "runs").glob("*.json")}
+    out = []
+    for cfg in GRIDS[job.grid](list(job.seeds) or [1, 2, 3, 4, 5]):
+        if job.tasks and cfg.task not in job.tasks:
+            continue
+        cfg.output_dir = "."
+        name = result_path(cfg).name
+        if name not in have:
+            out.append(name)
+    return out
+
+
 def _status_word(username: str, job: Job) -> str:
     """Extract the KernelWorkerStatus token.
 
@@ -316,6 +371,17 @@ def _status_word(username: str, job: Job) -> str:
     text = (proc.stdout or "") + (proc.stderr or "")
     m = re.search(r"KernelWorkerStatus\.(\w+)", text)
     return m.group(1).lower() if m else "absent"
+
+
+def cmd_pending(args) -> int:
+    total = 0
+    for job in JOBS:
+        miss = pending_runs(job)
+        total += len(miss)
+        print(f"{job.name:12s} {len(miss):4d} missing"
+              + (f"   e.g. {miss[0]}" if miss else "   complete"))
+    print(f"\n{total} runs still to execute")
+    return 0
 
 
 def cmd_orchestrate(args) -> int:
@@ -335,25 +401,43 @@ def cmd_orchestrate(args) -> int:
                 continue
             job = BY_NAME[name]
             if states[name] == "complete":
-                cmd_fetch(argparse.Namespace(job=name))
+                cmd_fetch(argparse.Namespace(job=name, no_commit=False))
             else:
                 print(f"[{name}] ERROR - inspect with: kaggle kernels output {username}/{slug_for(job)}")
             fetched.add(name)
 
+        # A job is finished when its records exist, not when its kernel says so.
+        pending = {j.name: pending_runs(j) for j in jobs}
+        attempts: dict[str, int] = getattr(cmd_orchestrate, "_attempts", {})
+        cmd_orchestrate._attempts = attempts
+
         for job in jobs:
             if len(active) >= MAX_CONCURRENT:
                 break
-            if states[job.name] != "absent":
+            if not pending[job.name]:
                 continue
+            if states[job.name] in ("running", "queued"):
+                continue
+            if states[job.name] in ("complete", "error"):
+                # Finished but short: re-push to pick up what it did not produce.
+                if attempts.get(job.name, 0) >= args.max_attempts:
+                    print(f"[{job.name}] {len(pending[job.name])} runs still missing after "
+                          f"{attempts[job.name]} attempts; giving up on this job")
+                    continue
+                fetched.discard(job.name)
+                print(f"[{job.name}] re-pushing for {len(pending[job.name])} missing runs")
+            attempts[job.name] = attempts.get(job.name, 0) + 1
             proc = run_kaggle(["kernels", "push", "-p", str(stage(job, username))], check=False)
             out = (proc.stdout or proc.stderr).strip().splitlines()[-1:]
             print(f"[{job.name}] push: {out[0] if out else 'no output'}")
             if "successfully pushed" in (proc.stdout or "").lower():
                 active.append(job.name)
 
-        remaining = [j.name for j in jobs if states[j.name] not in ("complete", "error")]
+        remaining = [n for n, p in pending.items()
+                     if p and attempts.get(n, 0) <= args.max_attempts]
         stamp = time.strftime("%H:%M:%S")
-        print(f"{stamp} active={active} done={sorted(fetched)} remaining={remaining}", flush=True)
+        n_missing = sum(len(p) for p in pending.values())
+        print(f"{stamp} active={active} missing={n_missing} remaining={remaining}", flush=True)
         if not remaining:
             print("All jobs finished.")
             return 0
@@ -370,6 +454,9 @@ def main() -> int:
     for name, fn in [("push", cmd_push), ("status", cmd_status), ("fetch", cmd_fetch)]:
         p = sub.add_parser(name)
         p.add_argument("--job", choices=sorted(BY_NAME))
+        if name == "fetch":
+            p.add_argument("--no-commit", action="store_true",
+                           help="do not commit and push the fetched records")
         p.set_defaults(fn=fn)
     p = sub.add_parser("wait")
     p.add_argument("--job", choices=sorted(BY_NAME), required=True)
@@ -381,7 +468,12 @@ def main() -> int:
     p.add_argument("--jobs", nargs="+", choices=sorted(BY_NAME))
     p.add_argument("--poll-sec", type=int, default=240)
     p.add_argument("--timeout-min", type=int, default=1200)
+    p.add_argument("--max-attempts", type=int, default=3,
+                   help="stop re-pushing a job that keeps coming back incomplete")
     p.set_defaults(fn=cmd_orchestrate)
+
+    p = sub.add_parser("pending")
+    p.set_defaults(fn=cmd_pending)
     args = ap.parse_args()
     return args.fn(args)
 
