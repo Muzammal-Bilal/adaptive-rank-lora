@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "Adaptive-Rank LoRA: Dynamic Rank Allocation for Parameter-Efficient Fine-Tuning of Language Models"
+authors:
+  - family-names: Bilal
+    given-names: Muzammal
+version: 0.1.0
+license: MIT
+repository-code: "https://github.com/Muzammal-Bilal/adaptive-rank-lora"
+keywords:
+  - parameter-efficient fine-tuning
+  - low-rank adaptation
+  - LoRA
+  - rank allocation
+  - GLUE
+  - SuperGLUE
