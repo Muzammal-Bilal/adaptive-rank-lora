@@ -47,12 +47,15 @@ JOBS: tuple[Job, ...] = (
         "main grid, medium tasks"),
     Job("core_boolq", "core", ("boolq",), (1, 2, 3, 4, 5), 360,
         "main grid, the expensive task"),
-    Job("budget", "budget", (), (1, 2, 3), 240,
-        "low-data robustness; the AdaLoRA collapse regime"),
+    # The sweep outranks the ablations because it is not an extra: it is the tuned
+    # fixed-rank baseline the headline comparison is measured against. Without it
+    # the gains could be read as beating an undertuned LoRA rather than LoRA.
     Job("sweep", "sweep", (), (1, 2), 280,
         "tuned fixed-rank LoRA baseline"),
     Job("ablate", "ablate", (), (1, 2), 300,
         "probe signal, rank floor, alpha mode, probe length"),
+    Job("budget", "budget", (), (1, 2, 3), 240,
+        "low-data robustness; the AdaLoRA collapse regime"),
 )
 # grid_full is kept in run_grid for anyone with more quota, but a full fine-tuning
 # reference supports no claim in the paper, so it is not scheduled here.
@@ -513,8 +516,43 @@ def cmd_pending(args) -> int:
     return 0
 
 
+def wait_for_account(expect: str | None, minutes: float) -> str:
+    """Block until a usable account is signed in, so the run can be armed early.
+
+    Dropping an API token into ~/.kaggle is a manual step. Polling for it means the
+    grid starts the moment the file lands rather than whenever someone next looks.
+    """
+    deadline = time.time() + minutes * 60
+    warned = False
+    while True:
+        user = get_username() if auth_ok() else None
+        if user and (not expect or user.lower() == expect.lower()):
+            return user
+        if time.time() >= deadline:
+            raise EnvironmentUnusable(
+                f"no usable account after {minutes:.0f} min"
+                + (f" (waiting for '{expect}', found '{user or 'none'}')" if expect else ""))
+        if not warned:
+            print(f"Waiting for {Path.home() / '.kaggle' / 'kaggle.json'}"
+                  + (f" for account '{expect}'" if expect else "")
+                  + f"; currently signed in as '{user or 'nobody'}'.", flush=True)
+            warned = True
+        time.sleep(30)
+
+
 def cmd_orchestrate(args) -> int:
     """Keep both GPU slots busy, in priority order, fetching results as they land."""
+    if getattr(args, "wait_for_auth", 0):
+        try:
+            username = wait_for_account(args.expect_user, args.wait_for_auth)
+            print(f"Signed in as '{username}'; starting.", flush=True)
+        except EnvironmentUnusable as exc:
+            print(f"Stopping: {exc}", flush=True)
+            return 3
+    elif args.expect_user and get_username().lower() != args.expect_user.lower():
+        print(f"Signed in as '{get_username()}', expected '{args.expect_user}'. "
+              f"Refusing to push to the wrong account.", flush=True)
+        return 3
     username = get_username()
     jobs = [j for j in JOBS if j.name in args.jobs] if args.jobs else list(JOBS)
     fetched: set[str] = set()
@@ -644,6 +682,10 @@ def main() -> int:
     p.add_argument("--timeout-min", type=int, default=1200)
     p.add_argument("--max-attempts", type=int, default=3,
                    help="stop re-pushing a job that keeps coming back incomplete")
+    p.add_argument("--expect-user",
+                   help="refuse to push unless this account is the one signed in")
+    p.add_argument("--wait-for-auth", type=float, default=0, metavar="MIN",
+                   help="poll for a usable account for up to MIN minutes before starting")
     p.set_defaults(fn=cmd_orchestrate)
 
     p = sub.add_parser("pending")
