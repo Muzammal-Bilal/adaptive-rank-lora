@@ -11,3 +11,7 @@ wandb/
 *.safetensors
 ~$*.docx
 .DS_Store
+
+results/_download/
+figures/*.png
+!figures/.gitkeep
