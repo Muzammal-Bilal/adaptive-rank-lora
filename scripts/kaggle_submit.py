@@ -59,16 +59,36 @@ BY_NAME = {j.name: j for j in JOBS}
 def notebook_source(job: Job) -> str:
     task_arg = f" --tasks {' '.join(job.tasks)}" if job.tasks else ""
     seed_arg = f" --seeds {' '.join(str(s) for s in job.seeds)}"
+    extra = (task_arg + seed_arg).strip()
     return "\n".join(
         [
-            "import os, subprocess, sys, shutil, pathlib",
+            "import glob, os, pathlib, shutil, socket, subprocess, sys",
             "",
-            "# Kaggle images ship a stack that is newer than the one these results were",
-            "# produced with; transformers 5.x cannot read DeBERTa-v3's spm.model.",
-            "subprocess.run([sys.executable, '-m', 'pip', 'install', '-q',",
-            "    'transformers==4.57.6', 'peft==0.19.1', 'datasets==3.6.0',",
-            "    'huggingface-hub==0.36.2', 'sentencepiece==0.2.3', 'tiktoken', 'protobuf'],",
-            "    check=True)",
+            "# Keep the model cache out of /kaggle/working, which is uploaded as output.",
+            "os.environ['HF_HOME'] = '/tmp/hf'",
+            "os.environ['HF_HUB_DISABLE_PROGRESS_BARS'] = '1'",
+            "",
+            "print('python', sys.version.split()[0], flush=True)",
+            "import torch",
+            "gpu = torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'NONE'",
+            "print('torch', torch.__version__, '| GPU:', gpu, flush=True)",
+            "",
+            "try:",
+            "    socket.gethostbyname('pypi.org')",
+            "except OSError as exc:",
+            "    raise SystemExit(",
+            "        'This kernel has no internet (DNS failed: %s).\\n'",
+            "        'Enable Internet in the notebook sidebar; Kaggle requires a '",
+            "        'phone-verified account for it.' % exc",
+            "    )",
+            "",
+            "# transformers 5.x misparses DeBERTa-v3's spm.model, and datasets>=4 needs a",
+            "# huggingface-hub that transformers 4.x caps out, so the stack is pinned.",
+            "pins = ['transformers==4.57.6', 'peft==0.19.1', 'datasets==3.6.0',",
+            "        'huggingface-hub==0.36.2', 'sentencepiece==0.2.3', 'tiktoken', 'protobuf']",
+            "proc = subprocess.run([sys.executable, '-m', 'pip', 'install', '-q'] + pins)",
+            "if proc.returncode != 0:",
+            "    raise SystemExit('pip install failed with code %d' % proc.returncode)",
             "",
             "if pathlib.Path('repo').exists():",
             "    shutil.rmtree('repo')",
@@ -78,19 +98,15 @@ def notebook_source(job: Job) -> str:
             "out = '/kaggle/working/results/runs'",
             "os.makedirs(out, exist_ok=True)",
             "",
-            "import torch",
-            "print('GPU:', torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'NONE')",
-            "",
-            "cmd = [sys.executable, 'scripts/run_grid.py', "
-            f"'{job.grid}', '--output-dir', out,",
+            f"cmd = [sys.executable, 'scripts/run_grid.py', '{job.grid}',",
+            "       '--output-dir', out,",
             f"       '--time-budget-min', '{job.budget_min}']",
-            f"cmd += '{(task_arg + seed_arg).strip()}'.split()",
+            f"cmd += {extra.split()!r}",
             "print(' '.join(cmd), flush=True)",
             "subprocess.run(cmd, check=False)",
             "",
-            "import glob",
             "files = glob.glob(out + '/*.json')",
-            "print(f'\\n{len(files)} result files written')",
+            "print('\\n%d result files written' % len(files))",
         ]
     )
 
@@ -124,10 +140,15 @@ def build_notebook(job: Job) -> dict:
     }
 
 
+def slug_for(job: Job) -> str:
+    """Kaggle derives the kernel slug from the title, so both are built from one rule."""
+    return "ar-lora-" + job.name.replace("_", "-")
+
+
 def kernel_metadata(job: Job, username: str) -> dict:
     return {
-        "id": f"{username}/arlora-{job.name.replace('_', '-')}",
-        "title": f"AR-LoRA {job.name}",
+        "id": f"{username}/{slug_for(job)}",
+        "title": f"AR-LoRA {job.name.replace('_', ' ')}",
         "code_file": f"arlora_{job.name}.ipynb",
         "language": "python",
         "kernel_type": "notebook",
@@ -212,7 +233,7 @@ def cmd_status(args) -> int:
     username = get_username()
     jobs = [BY_NAME[args.job]] if args.job else list(JOBS)
     for job in jobs:
-        slug = f"{username}/arlora-{job.name.replace('_', '-')}"
+        slug = f"{username}/{slug_for(job)}"
         proc = run_kaggle(["kernels", "status", slug], check=False)
         state = (proc.stdout or proc.stderr).strip().replace("\n", " ")
         print(f"{job.name:12s} {state}")
@@ -225,7 +246,7 @@ def cmd_fetch(args) -> int:
     dest = ROOT / "results" / "runs"
     dest.mkdir(parents=True, exist_ok=True)
     for job in jobs:
-        slug = f"{username}/arlora-{job.name.replace('_', '-')}"
+        slug = f"{username}/{slug_for(job)}"
         tmp = ROOT / "results" / "_download" / job.name
         tmp.mkdir(parents=True, exist_ok=True)
         proc = run_kaggle(["kernels", "output", slug, "-p", str(tmp)], check=False)
@@ -245,7 +266,7 @@ def cmd_fetch(args) -> int:
 def cmd_wait(args) -> int:
     username = get_username()
     job = BY_NAME[args.job]
-    slug = f"{username}/arlora-{job.name.replace('_', '-')}"
+    slug = f"{username}/{slug_for(job)}"
     deadline = time.time() + args.timeout_min * 60
     while time.time() < deadline:
         proc = run_kaggle(["kernels", "status", slug], check=False)

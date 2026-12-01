@@ -1,0 +1,76 @@
+[{"stream_name":"stderr","time":7.881891166,"data":"/usr/local/lib/python3.13/dist-packages/nbformat/validator.py:434: MissingIDFieldWarning: Cell is missing an id field, this will become a hard error in future nbformat versions. You may want to use `normalize()` on your notebooks before validations (available since nbformat 5.1.4). Previous versions of nbformat are fixing this issue transparently, and will stop doing so in the future.\n"}
+,{"stream_name":"stderr","time":7.882002526,"data":"  _validate(nbdict, ref, version, version_minor, relax_add_props)\n"}
+,{"stream_name":"stderr","time":9.063084348,"data":"0.00s - Debugger warning: It seems that frozen modules are being used, which may\n"}
+,{"stream_name":"stderr","time":9.063118928,"data":"0.00s - make the debugger miss breakpoints. Please pass -Xfrozen_modules=off\n"}
+,{"stream_name":"stderr","time":9.063123908,"data":"0.00s - to python to disable frozen modules.\n"}
+,{"stream_name":"stderr","time":9.063127737,"data":"0.00s - Note: Debugging will proceed. Set PYDEVD_DISABLE_FILE_VALIDATION=1 to disable this validation.\n"}
+,{"stream_name":"stderr","time":9.709462922,"data":"0.00s - Debugger warning: It seems that frozen modules are being used, which may\n"}
+,{"stream_name":"stderr","time":9.709501163,"data":"0.00s - make the debugger miss breakpoints. Please pass -Xfrozen_modules=off\n"}
+,{"stream_name":"stderr","time":9.709505943,"data":"0.00s - to python to disable frozen modules.\n"}
+,{"stream_name":"stderr","time":9.709509363,"data":"0.00s - Note: Debugging will proceed. Set PYDEVD_DISABLE_FILE_VALIDATION=1 to disable this validation.\n"}
+,{"stream_name":"stderr","time":43.970717348,"data":"WARNING: Retrying (Retry(total=4, connect=None, read=None, redirect=None, status=None)) after connection broken by 'NameResolutionError(\"HTTPSConnection(host='pypi.org', port=443): Failed to resolve 'pypi.org' ([Errno -3] Temporary failure in name resolution)\")': /simple/transformers/\n"}
+,{"stream_name":"stderr","time":44.174546459,"data":"WARNING: Retrying (Retry(total=4, connect=None, read=None, redirect=None, status=None)) after connection broken by 'NameResolutionError(\"HTTPSConnection(host='pypi.org', port=443): Failed to resolve 'pypi.org' ([Errno -3] Temporary failure in name resolution)\")': /simple/transformers/\n"}
+,{"stream_name":"stderr","time":44.174576829,"data":"\n"}
+,{"stream_name":"stderr","time":44.174582069,"data":"WARNING: Retrying (Retry(total=4, connect=None, read=None, redirect=None, status=None)) after connection broken by 'NameResolutionError(\"HTTPSConnection(host='pypi.org', port=443): Failed to resolve 'pypi.org' ([Errno -3] Temporary failure in name resolution)\")': /simple/transformers/\n"}
+,{"stream_name":"stderr","time":76.483020915,"data":"WARNING: Retrying (Retry(total=3, connect=None, read=None, redirect=None, status=None)) after connection broken by 'NameResolutionError(\"HTTPSConnection(host='pypi.org', port=443): Failed to resolve 'pypi.org' ([Errno -3] Temporary failure in name resolution)\")': /simple/transformers/\n"}
+,{"stream_name":"stderr","time":76.686510286,"data":"WARNING: Retrying (Retry(total=3, connect=None, read=None, redirect=None, status=None)) after connection broken by 'NameResolutionError(\"HTTPSConnection(host='pypi.org', port=443): Failed to resolve 'pypi.org' ([Errno -3] Temporary failure in name resolution)\")': /simple/transformers/\n"}
+,{"stream_name":"stderr","time":76.686541406,"data":"\n"}
+,{"stream_name":"stderr","time":76.686547396,"data":"WARNING: Retrying (Retry(total=3, connect=None, read=None, redirect=None, status=None)) after connection broken by 'NameResolutionError(\"HTTPSConnection(host='pypi.org', port=443): Failed to resolve 'pypi.org' ([Errno -3] Temporary failure in name resolution)\")': /simple/transformers/\n"}
+,{"stream_name":"stderr","time":109.496026155,"data":"WARNING: Retrying (Retry(total=2, connect=None, read=None, redirect=None, status=None)) after connection broken by 'NameResolutionError(\"HTTPSConnection(host='pypi.org', port=443): Failed to resolve 'pypi.org' ([Errno -3] Temporary failure in name resolution)\")': /simple/transformers/\n"}
+,{"stream_name":"stderr","time":109.699655867,"data":"WARNING: Retrying (Retry(total=2, connect=None, read=None, redirect=None, status=None)) after connection broken by 'NameResolutionError(\"HTTPSConnection(host='pypi.org', port=443): Failed to resolve 'pypi.org' ([Errno -3] Temporary failure in name resolution)\")': /simple/transformers/\n"}
+,{"stream_name":"stderr","time":109.699681157,"data":"\n"}
+,{"stream_name":"stderr","time":109.699686067,"data":"WARNING: Retrying (Retry(total=2, connect=None, read=None, redirect=None, status=None)) after connection broken by 'NameResolutionError(\"HTTPSConnection(host='pypi.org', port=443): Failed to resolve 'pypi.org' ([Errno -3] Temporary failure in name resolution)\")': /simple/transformers/\n"}
+,{"stream_name":"stderr","time":143.509018099,"data":"WARNING: Retrying (Retry(total=1, connect=None, read=None, redirect=None, status=None)) after connection broken by 'NameResolutionError(\"HTTPSConnection(host='pypi.org', port=443): Failed to resolve 'pypi.org' ([Errno -3] Temporary failure in name resolution)\")': /simple/transformers/\n"}
+,{"stream_name":"stderr","time":143.71178361,"data":"WARNING: Retrying (Retry(total=1, connect=None, read=None, redirect=None, status=None)) after connection broken by 'NameResolutionError(\"HTTPSConnection(host='pypi.org', port=443): Failed to resolve 'pypi.org' ([Errno -3] Temporary failure in name resolution)\")': /simple/transformers/\n"}
+,{"stream_name":"stderr","time":143.71181012,"data":"\n"}
+,{"stream_name":"stderr","time":143.71181598,"data":"WARNING: Retrying (Retry(total=1, connect=None, read=None, redirect=None, status=None)) after connection broken by 'NameResolutionError(\"HTTPSConnection(host='pypi.org', port=443): Failed to resolve 'pypi.org' ([Errno -3] Temporary failure in name resolution)\")': /simple/transformers/\n"}
+,{"stream_name":"stderr","time":179.521646785,"data":"WARNING: Retrying (Retry(total=0, connect=None, read=None, redirect=None, status=None)) after connection broken by 'NameResolutionError(\"HTTPSConnection(host='pypi.org', port=443): Failed to resolve 'pypi.org' ([Errno -3] Temporary failure in name resolution)\")': /simple/transformers/\n"}
+,{"stream_name":"stderr","time":179.725408637,"data":"WARNING: Retrying (Retry(total=0, connect=None, read=None, redirect=None, status=None)) after connection broken by 'NameResolutionError(\"HTTPSConnection(host='pypi.org', port=443): Failed to resolve 'pypi.org' ([Errno -3] Temporary failure in name resolution)\")': /simple/transformers/\n"}
+,{"stream_name":"stderr","time":179.725447627,"data":"\n"}
+,{"stream_name":"stderr","time":179.725452197,"data":"WARNING: Retrying (Retry(total=0, connect=None, read=None, redirect=None, status=None)) after connection broken by 'NameResolutionError(\"HTTPSConnection(host='pypi.org', port=443): Failed to resolve 'pypi.org' ([Errno -3] Temporary failure in name resolution)\")': /simple/transformers/\n"}
+,{"stream_name":"stderr","time":211.540884623,"data":"ERROR: Could not find a version that satisfies the requirement transformers==4.57.6 (from versions: none)\n"}
+,{"stream_name":"stderr","time":211.541181963,"data":"ERROR: No matching distribution found for transformers==4.57.6\n"}
+,{"stream_name":"stderr","time":211.642029264,"data":"ERROR: Could not find a version that satisfies the requirement transformers==4.57.6 (from versions: none)\n"}
+,{"stream_name":"stderr","time":211.642069004,"data":"ERROR: No matching distribution found for transformers==4.57.6\n"}
+,{"stream_name":"stderr","time":211.642075164,"data":"\n"}
+,{"stream_name":"stderr","time":211.642079794,"data":"ERROR: Could not find a version that satisfies the requirement transformers==4.57.6 (from versions: none)\n"}
+,{"stream_name":"stderr","time":211.642100394,"data":"ERROR: No matching distribution found for transformers==4.57.6\n"}
+,{"stream_name":"stderr","time":212.067550294,"data":"Traceback (most recent call last):\n"}
+,{"stream_name":"stderr","time":212.067987284,"data":"  File \"\u003cstring\u003e\", line 1, in \u003cmodule\u003e\n"}
+,{"stream_name":"stderr","time":212.068001304,"data":"    import sys;import papermill as pm;pm.execute_notebook(\"__notebook__.ipynb\",\"__notebook__.ipynb\",progress_bar=False,log_output=True,stdout_file=sys.stdout,stderr_file=sys.stderr,allow_errors=False,timeout=43200)\n"}
+,{"stream_name":"stderr","time":212.068005884,"data":"                                      ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stderr","time":212.068009584,"data":"  File \"/usr/local/lib/python3.13/dist-packages/papermill/execute.py\", line 131, in execute_notebook\n"}
+,{"stream_name":"stderr","time":212.068012574,"data":"    raise_for_execution_errors(nb, output_path)\n"}
+,{"stream_name":"stderr","time":212.068015644,"data":"    ~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stderr","time":212.068019204,"data":"  File \"/usr/local/lib/python3.13/dist-packages/papermill/execute.py\", line 251, in raise_for_execution_errors\n"}
+,{"stream_name":"stderr","time":212.068022334,"data":"    raise error\n"}
+,{"stream_name":"stderr","time":212.068025014,"data":"papermill.exceptions.PapermillExecutionError: \n"}
+,{"stream_name":"stderr","time":212.068028234,"data":"---------------------------------------------------------------------------\n"}
+,{"stream_name":"stderr","time":212.068031254,"data":"Exception encountered at \"In [1]\":\n"}
+,{"stream_name":"stderr","time":212.068034264,"data":"---------------------------------------------------------------------------\n"}
+,{"stream_name":"stderr","time":212.068037214,"data":"CalledProcessError                        Traceback (most recent call last)\n"}
+,{"stream_name":"stderr","time":212.068040134,"data":"/tmp/ipykernel_16/655274998.py in \u003ccell line: 0\u003e()\n"}
+,{"stream_name":"stderr","time":212.068043014,"data":"      3 # Kaggle images ship a stack that is newer than the one these results were\n"}
+,{"stream_name":"stderr","time":212.068046194,"data":"      4 # produced with; transformers 5.x cannot read DeBERTa-v3's spm.model.\n"}
+,{"stream_name":"stderr","time":212.068049054,"data":"----\u003e 5 subprocess.run([sys.executable, '-m', 'pip', 'install', '-q',\n"}
+,{"stream_name":"stderr","time":212.068052194,"data":"      6     'transformers==4.57.6', 'peft==0.19.1', 'datasets==3.6.0',\n"}
+,{"stream_name":"stderr","time":212.068055424,"data":"      7     'huggingface-hub==0.36.2', 'sentencepiece==0.2.3', 'tiktoken', 'protobuf'],\n"}
+,{"stream_name":"stderr","time":212.068058784,"data":"\n"}
+,{"stream_name":"stderr","time":212.068061584,"data":"/usr/lib/python3.13/subprocess.py in run(input, capture_output, timeout, check, *popenargs, **kwargs)\n"}
+,{"stream_name":"stderr","time":212.068064954,"data":"    576         retcode = process.poll()\n"}
+,{"stream_name":"stderr","time":212.068067934,"data":"    577         if check and retcode:\n"}
+,{"stream_name":"stderr","time":212.068070954,"data":"--\u003e 578             raise CalledProcessError(retcode, process.args,\n"}
+,{"stream_name":"stderr","time":212.068073894,"data":"    579                                      output=stdout, stderr=stderr)\n"}
+,{"stream_name":"stderr","time":212.068077104,"data":"    580     return CompletedProcess(process.args, retcode, stdout, stderr)\n"}
+,{"stream_name":"stderr","time":212.068089864,"data":"\n"}
+,{"stream_name":"stderr","time":212.068093824,"data":"CalledProcessError: Command '['/usr/bin/python3', '-m', 'pip', 'install', '-q', 'transformers==4.57.6', 'peft==0.19.1', 'datasets==3.6.0', 'huggingface-hub==0.36.2', 'sentencepiece==0.2.3', 'tiktoken', 'protobuf']' returned non-zero exit status 1.\n"}
+,{"stream_name":"stderr","time":212.068097334,"data":"\n"}
+,{"stream_name":"stderr","time":214.549331068,"data":"/usr/local/lib/python3.13/dist-packages/mistune.py:435: SyntaxWarning: invalid escape sequence '\\|'\n"}
+,{"stream_name":"stderr","time":214.549367837,"data":"  cells[i][c] = re.sub('\\\\\\\\\\|', '|', cell)\n"}
+,{"stream_name":"stderr","time":214.722431065,"data":"/usr/local/lib/python3.13/dist-packages/nbconvert/filters/filter_links.py:36: SyntaxWarning: invalid escape sequence '\\_'\n"}
+,{"stream_name":"stderr","time":214.722465885,"data":"  text = re.sub(r'_', '\\_', text) # Escape underscores in display text\n"}
+,{"stream_name":"stderr","time":215.463726776,"data":"[NbConvertApp] Converting notebook __notebook__.ipynb to notebook\n"}
+,{"stream_name":"stderr","time":215.526437414,"data":"[NbConvertApp] Writing 8081 bytes to __notebook__.ipynb\n"}
+,{"stream_name":"stderr","time":218.082712593,"data":"[NbConvertApp] Converting notebook __notebook__.ipynb to html\n"}
+,{"stream_name":"stderr","time":218.528186309,"data":"[NbConvertApp] Writing 283991 bytes to __results__.html\n"}
+]
