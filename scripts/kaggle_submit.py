@@ -312,10 +312,12 @@ def publish_results(label: str) -> None:
     for cmd in steps:
         proc = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
         if proc.returncode != 0:
-            msg = (proc.stderr or proc.stdout).strip().splitlines()
-            if msg and "nothing to commit" in msg[-1]:
+            text = (proc.stderr or "") + (proc.stdout or "")
+            # Re-fetching a finished job copies the same files back, which is normal.
+            if "nothing to commit" in text or "no changes added to commit" in text:
                 return
-            print(f"[publish] {' '.join(cmd[1:3])} failed: {msg[-1] if msg else ''}")
+            last = text.strip().splitlines()
+            print(f"[publish] {' '.join(cmd[1:3])} failed: {last[-1] if last else ''}")
             return
     print(f"[publish] committed and pushed run records from {label}")
 
