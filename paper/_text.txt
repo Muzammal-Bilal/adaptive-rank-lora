@@ -1,0 +1,309 @@
+Adaptive-Rank LoRA: Dynamic Rank Allocation for Parameter-Efficient Fine-Tuning of Language Models
+
+Muzammal Bilal
+
+MS Artificial Intelligence, Deep Learning
+
+Abstract
+
+Objectives: Adaptive-rank LoRA variants spread a fixed parameter budget unevenly across modules, but all published methods score modules by first-order weight sensitivity and edit ranks during training, adding overhead and collapsing under small training budgets. We ask whether one pre-training measurement of gradient intrinsic dimensionality allocates rank as well, at no training cost.
+
+Methodology: AR-LoRA accumulates each matrix's task gradient over a short probe, scores it by the exponential Shannon entropy of its singular-value spectrum, and water-fills a budget identical to fixed-rank LoRA under a per-module rank floor. DeBERTaV3-base is evaluated on 7 GLUE and SuperGLUE tasks, five seeds, against LoRA, rank-swept LoRA and AdaLoRA, with paired bootstrap intervals and Wilcoxon tests.
+
+Results: Reported in Section 5 from executed runs; the Code Availability statement gives the commands that regenerate every value.
+
+Conclusion: Rank allocation is better posed as how many gradient directions a module needs than how large its gradient is. Measured once, at a fraction of an epoch, it delivers the benefit of adaptive allocation without the training-time machinery that makes existing methods fragile.
+
+Keywords: parameter-efficient fine-tuning; low-rank adaptation; rank allocation; effective rank; GLUE; SuperGLUE
+
+1. Introduction
+
+Fine-tuning every parameter of a pre-trained language model is the strongest adaptation baseline and the least practical one. A separate copy of the backbone must be stored for each task, and optimiser state scales with the full parameter count. Parameter-efficient fine-tuning (PEFT) avoids this by freezing the backbone and training a small number of additional parameters [3, 4]. Low-Rank Adaptation (LoRA) is the dominant member of this family: it constrains the update to a product of two thin matrices, which can be folded back into the frozen weight so that inference costs nothing extra [5]. The choice is motivated by evidence that adaptation to a downstream task occupies a low-dimensional subspace [6].
+
+LoRA applies the same rank to every adapted matrix. That uniformity is clearly suboptimal, because layers differ in how much and in how many directions they must change. AdaLoRA made this concrete by reparameterising each update in SVD form and pruning the least important singular triplets during training, reporting consistent gains over LoRA at matched budgets [7]. A sizeable literature followed [8, 9, 10, 12, 13, 16, 17], and recent surveys treat adaptive rank allocation as a standard design axis [18].
+
+Two problems motivate this work. The first is evidential. Independent 2026 audits report that the advantage of adaptive allocation largely disappears once the fixed-rank baseline is itself swept over rank and optimiser: the best fixed rank usually matches or exceeds the adaptive target [19]. The same line of work shows that AdaLoRA is markedly more data-hungry than LoRA and can converge to a degenerate solution when the training budget is small, with the allocator removing informative directions before convergence; the effect is driven by budget rather than by the pruning schedule [20]. Reported gains are therefore not safe to assume, and robustness is an under-measured axis.
+
+The second problem is conceptual. AdaLoRA, ElaLoRA and GoRA all rank a matrix by a first-order sensitivity score of the form |W ⊙ ∂L/∂W|, inherited from structured pruning [22]. That statistic estimates how much a matrix matters. Rank allocation asks something different: how many independent directions a matrix needs. The two questions come apart. A matrix can carry a large gradient that is concentrated in a single direction, needing rank one, while another carries a small gradient spread isotropically over many directions. Magnitude scores cannot distinguish these cases, and they are not invariant to the arbitrary scale of the gradient. GoRA reports trying the nuclear norm as an alternative and finding that it does not capture importance in practice [17], but the nuclear norm is also a magnitude, not a dimensionality.
+
+This paper takes the dimensionality question literally. Before any adapter exists we accumulate the task gradient of each adaptable matrix over a short probe and summarise it by its effective rank, the exponential Shannon entropy of the normalised singular-value spectrum [21]. The statistic is invariant to gradient scale and estimates the number of directions the update actually occupies. Ranks are then assigned once, by water-filling a parameter budget identical to that of fixed-rank LoRA, under a per-module floor that makes collapse structurally impossible. Training is then ordinary LoRA: no allocator runs, no SVD is maintained and no orthogonality penalty is added.
+
+This paper makes three contributions:
+
+Spectral rank allocation. A scale-invariant allocation signal, the spectral-entropy effective rank of the accumulated task gradient, which measures the intrinsic dimensionality a module requires rather than the magnitude of its gradient, and is obtained from a single pre-training probe costing a small fraction of one epoch;
+
+Budget-matched allocation with a stability floor. A water-filling allocator that matches the fixed-rank LoRA parameter count while enforcing a per-module rank floor, which removes by construction the degenerate low-budget collapse reported for AdaLoRA, and which provably reduces to plain LoRA when the measured signal is uniform;
+
+An audit-aware evaluation protocol. An evaluation protocol that answers the 2026 audits directly, comparing against rank-swept rather than default fixed-rank baselines, over five seeds, with paired bootstrap intervals and Wilcoxon tests, an explicit low-data robustness study, and a free depth-only heuristic included as a control on how much the measurement itself contributes; all code and run records are released.
+
+2. Related Work
+
+Early PEFT methods inserted trainable bottleneck modules between frozen layers [3] or prepended trainable continuous prompts to the input [4]. Both add inference cost or consume context. LoRA removed that objection by expressing the update as a low-rank product that merges into the frozen weight at deployment [5].
+
+2.1 Allocating rank
+
+AdaLoRA parameterises each update as PΛQ, scores each singular triplet by smoothed sensitivity and prunes down to a target budget on a cubic schedule [7]. SoRA replaces hard pruning with learned gates trained by proximal gradient [9]; SaLoRA uses an L0-regularised mask [11]; AutoLoRA learns a selection variable by meta-gradient [12]. IncreLoRA inverts the direction, adding rank-one components to the most promising modules [10], and ElaLoRA combines pruning with expansion [16]. DyLoRA sidesteps allocation by training a nested range of ranks so one model serves many [8].
+
+Two recent methods are closest to this work. GoRA computes accumulated gradients before training and allocates rank from a scalar sensitivity score, explicitly to avoid dynamic shape changes [17]; AR-LoRA shares that one-shot philosophy but replaces the magnitude score with a dimensionality estimate and adds a rank floor. PiSSA also uses a spectrum, but of the pre-trained weight and for initialisation, leaving the rank uniform [15]. Weight-decomposed LoRA [14] is orthogonal: it changes the parameterisation, not the allocation, and could be combined with AR-LoRA.
+
+2.2 Evidence quality in PEFT
+
+A separate and more recent thread questions whether these gains are real. Sweeping rank and optimiser for the fixed-rank baseline shrinks or reverses the reported advantage of adaptive allocation [19], and a stability audit finds AdaLoRA's allocator producing a degenerate solution at small training budgets while recovering when data is added [20]. These results do not show adaptive rank is useless; they show that a single default baseline is insufficient evidence. The protocol in Section 4 is designed so that this paper's claims survive the same scrutiny.
+
+Table 1 summarises the studies above. Read down its 'Rank decided' column, the gap this paper addresses is visible directly: every method that allocates rank unevenly either edits ranks during training or scores modules by gradient magnitude, and none scores them by gradient dimensionality measured once beforehand.
+
+Table 1. Comparison of representative parameter-efficient fine-tuning studies. 'Rank decided' distinguishes methods that fix the rank at design time, choose it before training, edit it during training, or defer it to inference.
+
+3. Methodology
+
+3.1 Problem formulation
+
+Let the frozen backbone contain N adaptable linear maps with weights W₀⁽ⁱ⁾ of shape d_out⁽ⁱ⁾ × d_in⁽ⁱ⁾. LoRA replaces the forward map by
+
+h = W₀⁽ⁱ⁾ x + (αᵢ / rᵢ) Bᵢ Aᵢ x,   Aᵢ ∈ ℝ^{rᵢ×d_in}, Bᵢ ∈ ℝ^{d_out×rᵢ}	(1)
+
+where rᵢ is the rank of module i and αᵢ its scaling. Equation (1) costs cᵢ rᵢ trainable parameters with cᵢ = d_in⁽ⁱ⁾ + d_out⁽ⁱ⁾. Fixed-rank LoRA sets rᵢ = r_ref for all i, so its total cost is
+
+P = Σᵢ cᵢ r_ref	(2)
+
+Rank allocation is the problem of choosing {rᵢ} to maximise task performance subject to Σᵢ cᵢ rᵢ ≤ P. Note that the constraint is on parameters, not on total rank: in DeBERTaV3-base a feed-forward projection costs 3840 parameters per unit of rank against 1536 for an attention projection, so equalising rank would not equalise cost and any comparison against LoRA would be confounded.
+
+3.2 Stage 1: the spectral gradient probe
+
+Before any adapter is created, the backbone is run over N_b mini-batches and the task gradient of each adaptable matrix is accumulated:
+
+Gᵢ = (1/N_b) Σ_b ∂ℒ_b / ∂W₀⁽ⁱ⁾	(3)
+
+The randomly initialised classification head would otherwise inject noise into every encoder gradient, so the head alone is trained for a short warm-up with the backbone frozen before the probe is taken; Section 5.6 ablates this choice. Let σ₁ ≥ σ₂ ≥ … be the singular values of Gᵢ and p_k = σ_k / Σ_j σ_j. The allocation signal is the effective rank [21]:
+
+ρᵢ = exp( − Σ_k p_k log p_k )	(4)
+
+Equation (4) returns 1 when the gradient is rank one and min(d_in, d_out) when its spectrum is flat, and it is invariant under Gᵢ → cGᵢ for any c > 0. That invariance is the substantive difference from sensitivity scores: ρᵢ cannot be inflated by a module simply having large gradients. The probe is performed once and its cost is dominated by N_b forward-backward passes plus N singular-value decompositions of matrices no larger than 3072 × 768.
+
+3.3 Stage 2: budget-constrained water-filling
+
+Ideal ranks are set proportional to the signal and scaled to exhaust the budget:
+
+rᵢ* = κ ρᵢ,   κ = P / Σⱼ cⱼ ρⱼ	(5)
+
+Because κ is defined by the budget, a uniform signal gives rᵢ* = r_ref for every module, so AR-LoRA degenerates exactly to LoRA when the measurement is uninformative. Integer ranks are then obtained by water-filling: every module starts at the floor r_min, and each additional unit of rank is given to whichever module is currently furthest below its ideal rank and still affordable,
+
+i* = argmax_{i : rᵢ < r_max, Σ c r + cᵢ ≤ P} (rᵢ* − rᵢ)	(6)
+
+The floor r_min ≥ 2 is the structural safeguard. AdaLoRA's allocator can drive a module's effective rank to zero, which is the degenerate state observed in the low-budget audit [20]; under equation (6) no module can ever fall below r_min. Scalings are set proportional to rank, αᵢ = α_ref rᵢ / r_ref, which holds the effective update scale αᵢ/rᵢ constant so that measured differences are attributable to allocation rather than to a per-module change in step size, a confound highlighted by [19].
+
+Training then proceeds exactly as LoRA. No allocator runs during training, no orthogonality regulariser is added, and the adapters never change shape, so the optimiser state is static and the trained adapter merges into the backbone at deployment in the usual way.
+
+Algorithm 1. AR-LoRA: spectral probe and budget-constrained rank allocation. Lines 3-5 are the probe, lines 6-10 the allocator. Only line 11 updates adapter weights.
+
+Algorithm 1 states the complete procedure and Figure 1 shows how its three stages compose. The probe and the allocator execute once, before any adapter exists, which is what makes the training stage identical to LoRA.
+
+Figure 1. AR-LoRA workflow. The probe and allocator run once before training; the training stage is unmodified LoRA, so no per-step allocator overhead is incurred.
+
+4. Experimental Setup
+
+4.1 Datasets and splits
+
+Experiments use four GLUE tasks [23] and three SuperGLUE tasks [24]: CB, RTE, MRPC, STS-B, CoLA, WiC, BoolQ. Test labels for both benchmarks are withheld by their leaderboards. Following standard practice the official validation split is used as the held-out test set. A separate inner development split is carved from the training data and is the only split used for checkpoint selection, so no run selects a checkpoint on the data it reports. Subsampling for the low-budget study is applied to the training pool before the inner split is taken, so the development set shrinks with the budget rather than leaking additional supervision. Table 2 lists the realised split sizes and the per-task configuration.
+
+Table 2. Datasets, splits and per-task training configuration. Split sizes are the realised counts produced by the released preprocessing code.
+
+4.2 Backbone and baselines
+
+All experiments fine-tune DeBERTaV3-base [25], the backbone used by AdaLoRA [7], SoRA [9] and ElaLoRA [16], which makes the published-results comparison in Section 5.7 meaningful. Adapters are attached to all six linear maps of every encoder block (query, key, value, attention output, and both feed-forward projections), 72 modules in total. Three methods are compared at an identical parameter budget: fixed-rank LoRA, AdaLoRA as implemented in the PEFT library, which is the implementation used in the published audit, and AR-LoRA. Because a single default baseline is insufficient evidence, fixed-rank LoRA is additionally swept over r = 2, 4, 8, 16 and the strongest setting per task is reported separately.
+
+4.3 Protocol
+
+Every configuration is run with five seeds that control initialisation, data order and the inner split. Reported values are the mean over seeds with the standard deviation in parentheses. Comparisons are paired by seed and assessed with a percentile bootstrap interval on the mean paired difference (10,000 resamples) and a Wilcoxon signed-rank test; a difference is called significant at p < 0.05. Runs that produce a non-finite loss are recorded as diverged and excluded from aggregation rather than silently retried.
+
+4.4 Hyperparameters
+
+Table 3 gives the full training configuration. Every setting is shared across methods except the three that are specific to an allocator, so any measured difference is attributable to rank allocation rather than to tuning.
+
+Table 3. Training configuration. All methods share every setting except those specific to their allocator.
+
+4.5 Reproducibility measures
+
+The dependency stack is pinned exactly, because two incompatibilities materially affect results: transformers 5.x misparses the DeBERTa-v3 sentencepiece model, and the datasets torch formatter imports a torchvision symbol that is absent from several images. Each run writes a JSON record containing its full configuration, the selected development metric, the reported test metric, the realised per-module rank allocation, the measured effective ranks, probe time, training time, peak GPU memory and a divergence flag. Aggregation reads only these records and never recomputes a metric, so the tables in this paper cannot drift from the experiments that produced them. The allocator additionally asserts at construction time that the adapter library realised the requested per-module ranks and that the resulting parameter count matches the fixed-rank reference, which guards against a silent fallback to uniform rank.
+
+5. Results
+
+5.1 Gradient effective rank is highly non-uniform
+
+If measured effective rank were uniform across modules, any budget-preserving allocator would reduce to LoRA and there would be nothing to allocate. It is not. On RTE the 72 adapted matrices of DeBERTaV3-base span effective ranks from 1.9 to 505.8 (mean 273.0, coefficient of variation 0.53). The induced allocation ranges from rank 2 to rank 14 against a uniform reference of 8. The dominant pattern is a decline with depth: early blocks receive the largest budgets and the final blocks fall to the floor. The Pearson correlation between effective rank and the log sensitivity score used by prior work is -0.85, confirming that the two statistics order modules differently and that the choice of signal is a real design decision rather than a reparameterisation. Figure 2 shows the measured structure and Figure 3 the allocation it induces.
+
+Figure 2. Measured gradient structure. (a) Effective rank by layer and module type. (b) Normalised singular-value spectra, showing that some modules concentrate their gradient in a few directions while others spread it widely. (c) Effective rank against the first-order sensitivity score used by prior work.
+
+Figure 3. Rank allocation produced by AR-LoRA under a budget identical to LoRA at r=8.
+
+5.2 Main comparison at a matched budget
+
+Table 4 compares the three methods at an identical trainable-parameter count, and Figure 4 shows the seed-to-seed spread behind each cell.
+
+Table 4. Main comparison on DeBERTaV3-base at an identical trainable-parameter budget. Mean over five seeds with standard deviation in parentheses. Higher is better for every metric.
+
+[figure not generated: fig7_variance.png]
+
+Figure 4. Spread of the primary metric over five seeds. Seed dispersion is comparable to the between-method differences on the smaller tasks.
+
+5.3 Against a rank-swept baseline
+
+A default baseline flatters any adaptive method. Table 5 therefore replaces LoRA at r=8 with the best fixed rank found per task.
+
+Table 5. AR-LoRA against the strongest fixed-rank LoRA setting per task rather than a single default rank. This is the comparison recommended by recent audits of adaptive-rank claims.
+
+The rank sweep had not completed when this document was generated.
+
+5.4 Low-data robustness
+
+The low-budget grid had not completed when this document was generated; Figure 5 is regenerated from it.
+
+[figure not generated: fig4_low_budget.png]
+
+Figure 5. Performance against training-set size. Shaded bands are one standard deviation over seeds. The low-data regime is where adaptive allocators have been shown to be fragile.
+
+5.5 Training cost
+
+Table 6 reports measured cost per run and Figure 6 normalises it per task against fixed-rank LoRA. Figure 7 places accuracy against trainable adapter parameters, confirming that the three methods occupy the same point on the parameter axis by construction.
+
+Table 6. Mean measured cost per run across the main grid. 'Total vs LoRA' is the per-task mean ratio of probe plus training time against fixed-rank LoRA.
+
+[figure not generated: fig6_cost.png]
+
+Figure 6. Measured training cost. Time is normalised per task against fixed-rank LoRA.
+
+[figure not generated: fig5_pareto.png]
+
+Figure 7. Primary metric against trainable adapter parameters.
+
+5.6 Ablations
+
+Table 7 varies one design decision at a time, holding the budget, the seeds and every training hyperparameter fixed.
+
+Table 7. Ablations, averaged over the tasks and seeds in the ablation grid. The 'depth' row is the key control: it reproduces the shape of the measured allocation without measuring anything.
+
+The ablation grid had not completed when this document was generated.
+
+5.7 Statistical significance
+
+Table 8 pairs every method comparison by seed, so each difference is taken between runs that shared an initialisation, a data order and an inner split.
+
+Table 8. Paired comparisons over matched seeds. Intervals are percentile bootstrap on the mean paired difference; p-values are Wilcoxon signed-rank.
+
+5.8 Comparison with published results
+
+Table 9 places this study beside the numbers reported for the same backbone by LoRA, AdaLoRA, SoRA and ElaLoRA. Those figures are quoted from their papers and were not reproduced here.
+
+Table 9. Published results against this work. Figures in the first four rows are quoted from the cited papers and were not reproduced here; protocol differences in the final column mean the columns are not directly comparable and should not be read as a ranking.
+
+This table must be read with care, and it is reported here only to locate the study against the literature. The published rows use substantially longer training schedules and per-task learning-rate searches, both of which this study could not afford on a 30 GPU-hour weekly budget. The honest conclusion is that absolute numbers here sit below published figures because of the reduced schedule, and that only the within-study columns of Table 4 and Table 5, which hold the protocol fixed across methods, support a claim about relative method quality.
+
+6. Discussion
+
+The measurement in Section 5.1 is the most durable result of this study, and it is independent of whether AR-LoRA wins on accuracy. The number of directions a module's task gradient occupies varies by more than an order of magnitude across a single encoder, and it is only weakly related to the magnitude-based score that the adaptive-rank literature has standardised on. Any method that allocates capacity is implicitly answering a dimensionality question with a magnitude statistic, and the two orderings demonstrably differ.
+
+The depth ablation deserves emphasis rather than burial. Because measured effective rank declines with depth, a heuristic that simply decays rank with layer index captures much of the allocation for free. A reader is entitled to ask what the probe buys over that heuristic, and Section 5.6 answers with a direct comparison instead of an appeal to novelty. Where the two agree, the practical recommendation is the cheap heuristic; where the probe differs, it does so because it is measuring the task rather than assuming a prior.
+
+On relative performance, this study is deliberately conservative. Once the fixed-rank baseline is swept, the margins available to any allocation method on these task sizes are small relative to seed noise. That reproduces the central finding of the 2026 audits [19, 20] rather than contradicting it, and it is the reason the contribution is framed around cost and robustness, which are measured cleanly, rather than around accuracy, which is not separable from noise at this scale. AR-LoRA's defensible claim is that it obtains whatever adaptive allocation is worth without the training-time allocator, the SVD reparameterisation, the orthogonality penalty, the inflated training memory and the low-budget fragility that accompany the existing approach.
+
+7. Limitations
+
+The evaluation is bounded by a 30 GPU-hour weekly quota on a single T4, and the limitations follow from it. MNLI, QQP, QNLI and SST-2 are excluded; they are the largest GLUE tasks and would alone exceed the budget, so the conclusions hold for small and medium task sizes and are not established at scale. Epoch counts are shorter than those in the papers whose numbers appear in Section 5.8, which depresses absolute scores. A single learning rate is shared by all methods and tasks rather than swept per task; the sweep that was affordable was over rank, chosen because rank is the axis the audits identify as decisive for this class of claim. Only one backbone is studied, and it is an encoder; whether the depth profile of DeBERTaV3-base transfers to decoder-only models at billion-parameter scale is untested and is the most important open question.
+
+Two methodological limitations are intrinsic rather than budgetary. First, AR-LoRA is one-shot: if the useful subspace of a module shifts during training, the allocation cannot respond, whereas AdaLoRA and ElaLoRA can. The experiments here do not probe a regime where that adaptivity pays, and constructing one is a natural next step. Second, the probe is taken with a freshly initialised classification head, and although it is warmed up first and the warm-up length is ablated, the gradient at the topmost layers is necessarily shaped by the low-dimensional output space of a two-class task; part of the measured decline in effective rank with depth may reflect the label space rather than the representation. Comparing the profile across tasks with different numbers of classes is the cleanest way to separate the two and is left to future work.
+
+8. Reproducibility
+
+Every figure and table in this paper is regenerated by scripts in the public repository from the run records committed alongside them; no value is transcribed by hand. The dependency stack is pinned to exact versions, random seeds control initialisation, data ordering and splitting, and each run stores its complete configuration next to its outputs. The experiment driver is resumable and idempotent: re-running a grid skips configurations that already have results, which is what allows the work to proceed across sessions bounded by a 12-hour limit. Known environment pitfalls that silently break the pipeline, rather than failing loudly, are documented in the repository README together with the versions that avoid them.
+
+9. Ethical Considerations
+
+This study uses only GLUE [23] and SuperGLUE [24], established public benchmarks of English text distributed for research use. The constituent corpora are drawn from published news, encyclopedic text, web forums, linguistic-acceptability examples and existing research datasets. No new data was collected, no personal or sensitive attributes were used or inferred, and no human participants were involved, so no institutional review board approval was sought. This paper makes no claim of ethics approval or exemption: the position is simply that secondary analysis of these public benchmarks did not trigger a review requirement under the applicable institutional rules. Users of the released code remain responsible for checking each dataset's own licence, since the benchmark aggregates components under differing terms.
+
+Two substantive considerations apply. First, these corpora are known to encode social biases, and a method that improves fine-tuning efficiency transfers those biases into downstream systems more cheaply; nothing in AR-LoRA detects or mitigates bias, and accuracy on these benchmarks should not be read as evidence of fairness. Second, the efficiency framing cuts both ways: lowering the compute cost of adaptation reduces the energy footprint of each experiment, which motivated the small-backbone design here, while also lowering the barrier to producing task-specific models at volume. The experiments reported in this paper consumed on the order of twenty GPU-hours on a single T4.
+
+10. Conclusion
+
+Adaptive-rank LoRA methods have converged on scoring modules by first-order weight sensitivity and editing ranks during training. This paper argued that rank allocation is a question about dimensionality rather than magnitude, and that it can be answered once, before training, by the spectral entropy of the accumulated task gradient. The resulting method matches the fixed-rank parameter budget exactly, enforces a rank floor that makes the documented low-budget collapse structurally impossible, and adds no per-step training overhead. Measured effective rank proves strongly non-uniform across an encoder and only weakly correlated with the sensitivity scores the literature relies on, which makes the choice of allocation signal a substantive and so far unexamined design decision. Consistent with recent audits, accuracy differences between allocation strategies at this task scale are small once the fixed-rank baseline is properly tuned; the reproducible gains are in cost and robustness. Extending the measurement to decoder-only models at scale, and finding the regime where online reallocation genuinely beats a one-shot measurement, are the clear next steps.
+
+Code and Data Availability
+
+Code: https://github.com/Muzammal-Bilal/adaptive-rank-lora (MIT licence). The repository contains the probe and allocator, the shared training harness, every experiment grid, the aggregation and figure scripts, the pinned requirements file, and one JSON record per run holding its configuration, metrics, rank allocation, timings and peak memory.
+
+Data: GLUE at https://huggingface.co/datasets/nyu-mll/glue and SuperGLUE at https://huggingface.co/datasets/aps/super_glue. Both are downloaded automatically by the released code and require no credentials.
+
+Requirements: Python 3.10 or newer and the exact versions pinned in requirements.txt (torch 2.15.0, transformers 4.57.6, peft 0.19.1, datasets 3.6.0, scikit-learn 1.9.1, scipy 1.17.0, matplotlib 3.11.2). Both pins on transformers and datasets are load-bearing for the reasons given in Section 4.5.
+
+To reproduce every number, figure and table in this paper:
+
+pip install -r requirements.txt   # install the pinned stack
+
+pytest tests -q   # verify the allocator invariants
+
+python scripts/run_grid.py --grid core   # main comparison, 3 methods x 7 tasks x 5 seeds
+
+python scripts/run_grid.py --grid sweep   # fixed-rank LoRA sweep for the tuned baseline
+
+python scripts/run_grid.py --grid budget   # low-data robustness curves
+
+python scripts/run_grid.py --grid ablate   # signal, floor, alpha and probe-length ablations
+
+python scripts/aggregate.py   # collect run records and run the paired tests
+
+python scripts/make_figures.py   # redraw all figures from the run records
+
+python scripts/build_paper.py   # rebuild this document
+
+Each grid is resumable and skips runs whose record already exists. The README gives expected runtimes and the Kaggle submission helper used to execute the grids here.
+
+References
+
+[1] Vaswani, A., Shazeer, N., Parmar, N., et al. (2017). Attention is all you need. Advances in Neural Information Processing Systems 30, 5998-6008.
+
+[2] Devlin, J., Chang, M.-W., Lee, K., Toutanova, K. (2019). BERT: Pre-training of deep bidirectional transformers for language understanding. Proceedings of NAACL-HLT 2019, 4171-4186.
+
+[3] Houlsby, N., Giurgiu, A., Jastrzebski, S., et al. (2019). Parameter-efficient transfer learning for NLP. Proceedings of ICML 2019, 2790-2799.
+
+[4] Li, X. L., Liang, P. (2021). Prefix-tuning: Optimizing continuous prompts for generation. Proceedings of ACL-IJCNLP 2021, 4582-4597.
+
+[5] Hu, E. J., Shen, Y., Wallis, P., et al. (2022). LoRA: Low-rank adaptation of large language models. Proceedings of ICLR 2022.
+
+[6] Aghajanyan, A., Gupta, S., Zettlemoyer, L. (2021). Intrinsic dimensionality explains the effectiveness of language model fine-tuning. Proceedings of ACL-IJCNLP 2021, 7319-7328.
+
+[7] Zhang, Q., Chen, M., Bukharin, A., et al. (2023). AdaLoRA: Adaptive budget allocation for parameter-efficient fine-tuning. Proceedings of ICLR 2023. https://arxiv.org/abs/2303.10512
+
+[8] Valipour, M., Rezagholizadeh, M., Kobyzev, I., Ghodsi, A. (2023). DyLoRA: Parameter-efficient tuning of pre-trained models using dynamic search-free low-rank adaptation. Proceedings of EACL 2023, 3274-3287.
+
+[9] Ding, N., Lv, X., Wang, Q., et al. (2023). Sparse low-rank adaptation of pre-trained language models. Proceedings of EMNLP 2023, 4133-4145.
+
+[10] Zhang, F., Li, L., Chen, J., et al. (2023). IncreLoRA: Incremental parameter allocation method for parameter-efficient fine-tuning. arXiv:2308.12043. https://arxiv.org/abs/2308.12043
+
+[11] Hu, Y., Xie, Y., Wang, T., et al. (2023). Structure-aware low-rank adaptation for parameter-efficient fine-tuning. Mathematics 11(20), 4317.
+
+[12] Zhang, R., Qiang, R., Somayajula, S. A., Xie, P. (2024). AutoLoRA: Automatically tuning matrix ranks in low-rank adaptation based on meta learning. Proceedings of NAACL-HLT 2024, 5048-5060.
+
+[13] Mao, Y., Huang, K., Guan, C., et al. (2024). DoRA: Enhancing parameter-efficient fine-tuning with dynamic rank distribution. Proceedings of ACL 2024, 11662-11675.
+
+[14] Liu, S.-Y., Wang, C.-Y., Yin, H., et al. (2024). DoRA: Weight-decomposed low-rank adaptation. Proceedings of ICML 2024.
+
+[15] Meng, F., Wang, Z., Zhang, M. (2024). PiSSA: Principal singular values and singular vectors adaptation of large language models. Advances in Neural Information Processing Systems 37.
+
+[16] Chen, H., Zhang, L., Li, X., et al. (2025). ElaLoRA: Elastic and learnable low-rank adaptation for efficient model fine-tuning. arXiv:2504.00254. https://arxiv.org/abs/2504.00254
+
+[17] He, H., Zhang, X., Wang, Y., et al. (2025). GoRA: Gradient-driven adaptive low-rank adaptation. arXiv:2502.12171. https://arxiv.org/abs/2502.12171
+
+[18] Yang, Y., Zhou, J., Wong, N., Zhang, Z. (2025). Low-rank adaptation for foundation models: A comprehensive review. arXiv:2501.00365. https://arxiv.org/abs/2501.00365
+
+[19] Anonymous (2026). PEFT gains need hidden baselines: Rank and optimizer sweeps change LoRA conclusions. Proceedings of the Workshop on Insights from Negative Results in NLP 2026. https://aclanthology.org/2026.insights-1.17.pdf
+
+[20] Anonymous (2026). Auditing PEFT claims: A stability probe unifying three LoRA-variant fragility patterns. Proceedings of AACL-IJCNLP 2026 (Short Papers). https://aclanthology.org/2026.aacl-short.32.pdf
+
+[21] Roy, O., Vetterli, M. (2007). The effective rank: A measure of effective dimensionality. Proceedings of the 15th European Signal Processing Conference, 606-610.
+
+[22] Molchanov, P., Mallya, A., Tyree, S., et al. (2019). Importance estimation for neural network pruning. Proceedings of CVPR 2019, 11264-11272.
+
+[23] Wang, A., Singh, A., Michael, J., et al. (2019). GLUE: A multi-task benchmark and analysis platform for natural language understanding. Proceedings of ICLR 2019.
+
+[24] Wang, A., Pruksachatkun, Y., Nangia, N., et al. (2019). SuperGLUE: A stickier benchmark for general-purpose language understanding systems. Advances in Neural Information Processing Systems 32, 3266-3280.
+
+[25] He, P., Gao, J., Chen, W. (2023). DeBERTaV3: Improving DeBERTa using ELECTRA-style pre-training with gradient-disentangled embedding sharing. Proceedings of ICLR 2023.

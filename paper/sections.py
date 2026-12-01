@@ -90,7 +90,8 @@ def front_matter(p, R: Results):
 def introduction(p, R: Results):
     p.h1("1. Introduction")
     p.para(
-        "Fine-tuning every parameter of a pre-trained language model is the strongest "
+        f"Fine-tuning every parameter of a pre-trained transformer language model "
+        f"{cite('vaswani2017', 'devlin2019')} is the strongest "
         "adaptation baseline and the least practical one. A separate copy of the backbone "
         f"must be stored for each task, and optimiser state scales with the full parameter "
         f"count. Parameter-efficient fine-tuning (PEFT) avoids this by freezing the backbone "
@@ -215,11 +216,10 @@ def related_work(p, R: Results):
         "scrutiny."
     )
     p.para(
-        f"{p.tab('related')} summarises the studies above. Read down its 'Rank decided' "
-        "column, the gap this paper addresses is visible directly: every method that "
-        "allocates rank unevenly either edits ranks during training or scores modules by "
-        "gradient magnitude, and none scores them by gradient dimensionality measured once "
-        "beforehand."
+        f"{p.tab('related')} summarises the studies above. Reading down its 'Rank decided' "
+        "and 'Allocation signal' columns makes the gap visible: every method that allocates "
+        "rank unevenly either edits ranks during training or scores modules by gradient "
+        "magnitude, and none scores them by gradient dimensionality measured once beforehand."
     )
     p.table(
         studies_table_rows(),
@@ -349,10 +349,15 @@ def experimental_setup(p, R: Results):
     p.h1("4. Experimental Setup")
     p.h2("4.1 Datasets and splits")
     tasks = R.tasks_present() or ["cb", "rte", "mrpc", "stsb", "cola", "wic", "boolq"]
+    glue = [t for t in tasks if TASKS[t].benchmark == "glue"]
+    sglue = [t for t in tasks if TASKS[t].benchmark != "glue"]
     p.para(
-        f"Experiments use four GLUE tasks {cite('wang2019glue')} and three SuperGLUE tasks "
-        f"{cite('wang2019superglue')}: " +
-        ", ".join(PRETTY.get(t, t) for t in tasks) + ". "
+        f"Experiments use {len(glue)} GLUE tasks {cite('wang2019glue')} "
+        f"({', '.join(PRETTY.get(t, t) for t in glue)}) and {len(sglue)} SuperGLUE tasks "
+        f"{cite('wang2019superglue')} ({', '.join(PRETTY.get(t, t) for t in sglue)}). "
+        "They span single-sentence acceptability, paraphrase, semantic similarity, natural "
+        "language inference, word-sense disambiguation and reading comprehension, and they "
+        "are the tasks on which the adaptive-rank literature reports its results. "
         "Test labels for both benchmarks are withheld by their leaderboards. Following "
         "standard practice the official validation split is used as the held-out test set. "
         "A separate inner development split is carved from the training data and is the only "
@@ -390,7 +395,7 @@ def experimental_setup(p, R: Results):
         f"All experiments fine-tune {MODEL} {cite('he2023debertav3')}, the backbone used by "
         f"AdaLoRA {cite('zhang2023adalora')}, SoRA {cite('ding2023')} and ElaLoRA "
         f"{cite('chen2025elalora')}, which makes the published-results comparison in "
-        "Section 5.7 meaningful. Adapters are attached to all six linear maps of every "
+        "Section 5.8 meaningful. Adapters are attached to all six linear maps of every "
         "encoder block (query, key, value, attention output, and both feed-forward "
         "projections), 72 modules in total. Three methods are compared at an identical "
         "parameter budget: fixed-rank LoRA, AdaLoRA as implemented in the PEFT library, "

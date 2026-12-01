@@ -37,6 +37,10 @@ def table_words(table: Table) -> int:
     return sum(len(c.text.split()) for row in table.rows for c in row.cells)
 
 
+def table_text(table: Table) -> str:
+    return " ".join(c.text for row in table.rows for c in row.cells)
+
+
 class Audit:
     def __init__(self):
         self.rows: list[tuple[bool, str, str]] = []
@@ -172,6 +176,23 @@ def main() -> int:
     ref_i = next((i for i, t in enumerate(texts) if t.strip() == "References"), None)
     refs = [t for t in texts[ref_i + 1:] if re.match(r"^\[\d+\]", t)] if ref_i else []
     a.check(0 < len(refs) <= REF_LIMIT, "R7 references <= 25", f"{len(refs)} references")
+
+    # every listed reference is actually cited in the body
+    body = joined[:joined.rfind("\nReferences")] if "\nReferences" in joined else joined
+    body += " " + " ".join(table_text(t) for t in tables)
+    cited_refs: set[int] = set()
+    for group in re.findall(r"\[([\d,\s]+)\]", body):
+        cited_refs.update(int(x) for x in re.findall(r"\d+", group))
+    listed = set(range(1, len(refs) + 1)) if refs else set()
+    a.check(listed <= cited_refs, "R7b every reference is cited",
+            f"uncited: {sorted(listed - cited_refs) or 'none'}")
+
+    # internal section cross-references point at a section that exists
+    heads = set(re.findall(r"^(\d+(?:\.\d+)?)[.\s]", joined, re.M))
+    bad_xref = sorted({s for s in re.findall(r"Section\s+(\d+(?:\.\d+)?)", joined)
+                       if s not in heads})
+    a.check(not bad_xref, "R5g section cross-references resolve",
+            f"dangling: {bad_xref or 'none'}")
 
     # R8 code availability with a working repo URL and dataset URLs
     a.check(bool(re.search(r"Code Availability", joined, re.I)), "R8a code availability section", "")
