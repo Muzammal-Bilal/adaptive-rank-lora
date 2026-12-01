@@ -1,0 +1,8 @@
+Task,Metric,LoRA,AdaLoRA,AR-LoRA (ours)
+CB,f1_macro,-,41.12 (3.03),-
+RTE,accuracy,-,71.48 (2.12),-
+MRPC,f1,-,91.93 (0.50),-
+STS-B,pearson,-,91.44 (0.19),-
+CoLA,matthews,-,68.12 (1.44),-
+WiC,accuracy,-,69.15 (0.51),-
+BoolQ,accuracy,-,64.34 (3.76),-

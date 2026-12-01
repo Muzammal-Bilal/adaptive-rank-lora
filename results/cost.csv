@@ -1,2 +1,2 @@
 method,train_seconds,probe_seconds,peak_memory_mb,adapter_params,runs
-adalora,264.1487377802531,0.0,6631.693038933334,1991520.0,15
+adalora,518.9513026646206,0.0,5295.2146358857135,1991520.0,35
