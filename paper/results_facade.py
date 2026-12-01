@@ -168,19 +168,43 @@ class Results:
     def n_runs(self) -> int:
         return int(len(self.df))
 
-    def relative_overhead(self, method: str) -> float:
-        """Mean per-task training-time ratio against LoRA."""
+    def _ratio_vs_lora(self, method: str, column: str) -> float:
         d = self.core
         if d.empty:
             return float("nan")
         d = d.copy()
         d["total"] = d.train_seconds + d.probe_seconds.fillna(0)
-        base = d[d.method == "lora"].groupby("task")["total"].mean()
-        sub = d[d.method == method].groupby("task")["total"].mean()
+        base = d[d.method == "lora"].groupby("task")[column].mean()
+        sub = d[d.method == method].groupby("task")[column].mean()
         shared = base.index.intersection(sub.index)
         if shared.empty:
             return float("nan")
         return float((sub[shared] / base[shared]).mean())
+
+    def relative_overhead(self, method: str) -> float:
+        """Mean per-task wall-clock ratio against LoRA, probe included."""
+        return self._ratio_vs_lora(method, "total")
+
+    def training_only_overhead(self, method: str) -> float:
+        """Ratio of the training phase alone, which is what a per-step allocator costs.
+
+        Reporting this separately matters: AR-LoRA's probe is a fixed one-off, so
+        folding it into a single ratio understates how cheap its training is and
+        hides that the cost shrinks as training lengthens.
+        """
+        return self._ratio_vs_lora(method, "train_seconds")
+
+    def probe_share(self) -> float:
+        """Probe time as a fraction of AR-LoRA's own training time."""
+        d = self.core
+        sub = d[d.method == "arlora"] if not d.empty else d
+        if sub.empty or not sub.train_seconds.sum():
+            return float("nan")
+        return float(sub.probe_seconds.fillna(0).sum() / sub.train_seconds.sum())
+
+    def adapter_param_ratio(self, method: str) -> float:
+        """Trainable adapter parameters against LoRA's, at the same final budget."""
+        return self._ratio_vs_lora(method, "adapter_params")
 
     # --------------------------------------------------------- low-data study
     def budget_frame(self) -> pd.DataFrame:

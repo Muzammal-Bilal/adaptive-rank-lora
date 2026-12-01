@@ -19,6 +19,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -377,6 +378,51 @@ class AuthExpired(RuntimeError):
     """The Kaggle CLI can no longer authenticate."""
 
 
+class EnvironmentUnusable(RuntimeError):
+    """The account cannot run the kernel this grid needs; retrying cannot help."""
+
+
+# Kaggle accepts enable_gpu and enable_internet in the metadata and stores them,
+# then silently runs the session on CPU with networking off if the account is not
+# phone-verified. The push succeeds, the status reads ERROR, and a retry loop will
+# happily repeat that forever, so the log is the only place the real cause appears.
+UNUSABLE_MARKERS = (
+    ("has no internet", "the account cannot use the network from a kernel"),
+    ("temporary failure in name resolution", "DNS is blocked inside the kernel"),
+    ("gpu: none", "the session was given no GPU"),
+    ("+cpu", "a CPU-only build of torch was loaded, so no GPU was attached"),
+)
+
+
+def kernel_log(username: str, job: "Job") -> str:
+    """Download a finished kernel's log and return it as plain text."""
+    with tempfile.TemporaryDirectory() as tmp:
+        proc = run_kaggle(["kernels", "output", f"{username}/{slug_for(job)}", "-p", tmp],
+                          check=False)
+        _check_auth((proc.stdout or "") + (proc.stderr or ""))
+        parts = []
+        for path in Path(tmp).glob("*.log"):
+            try:
+                entries = json.loads(path.read_text(encoding="utf-8", errors="ignore"))
+            except (ValueError, OSError):
+                continue
+            parts += [str(e.get("data", "")) for e in entries if isinstance(e, dict)]
+        return "\n".join(parts)
+
+
+def diagnose_error(username: str, job: "Job") -> None:
+    """Raise if a failed kernel failed for a reason that re-pushing cannot fix."""
+    try:
+        log = kernel_log(username, job).lower()
+    except AuthExpired:
+        raise
+    except Exception:
+        return  # a diagnosis is a convenience; never let it mask the real failure
+    for marker, meaning in UNUSABLE_MARKERS:
+        if marker in log:
+            raise EnvironmentUnusable(meaning)
+
+
 def auth_ok() -> bool:
     """Probe authentication with a call that does not name a specific kernel.
 
@@ -483,6 +529,17 @@ def cmd_orchestrate(args) -> int:
     while True:
         try:
             return _orchestrate_loop(args, username, jobs, fetched, deadline)
+        except EnvironmentUnusable as exc:
+            print(f"\nStopping: {exc}.\n"
+                  f"Signed in as '{username}'. Kaggle grants GPU and kernel internet "
+                  f"only to phone-verified accounts, and it allows one phone number "
+                  f"per account, so verifying a second account removes verification "
+                  f"from the first.\n"
+                  f"Fix: verify '{username}' at kaggle.com/settings, or sign in as the "
+                  f"verified account by saving its API token to "
+                  f"{Path.home() / '.kaggle' / 'kaggle.json'}. Then rerun this command; "
+                  f"it resumes from whatever records already exist.", flush=True)
+            return 3
         except AuthExpired as exc:
             if time.time() >= deadline or not refresh_login(str(exc)[:60]):
                 print(f"\nKaggle authentication failed: {exc}\n"
@@ -510,6 +567,7 @@ def _orchestrate_loop(args, username, jobs, fetched, deadline) -> int:
                 cmd_fetch(argparse.Namespace(job=name, no_commit=False))
             else:
                 print(f"[{name}] ERROR - inspect with: kaggle kernels output {username}/{slug_for(job)}")
+                diagnose_error(username, job)
             fetched.add(name)
 
         # A job is finished when its records exist, not when its kernel says so.

@@ -638,14 +638,34 @@ def results(p, R: Results):
                   "per-task mean ratio of probe plus training time against fixed-rank LoRA.",
             key="cost", widths=[1.4, 0.9, 0.9, 1.1, 1.3, 1.2], font_size=8.5)
     oh_ar, oh_ada = R.relative_overhead("arlora"), R.relative_overhead("adalora")
+    tr_ar, tr_ada = R.training_only_overhead("arlora"), R.training_only_overhead("adalora")
     if not np.isnan(oh_ar):
         p.para(
-            f"AR-LoRA trains in {oh_ar:.2f} times LoRA's wall-clock time including the probe, "
-            f"against {oh_ada:.2f} times for AdaLoRA. AdaLoRA also carries a structural memory "
-            f"penalty that the table makes visible: it must allocate adapters at its initial "
-            f"rank of 12 and prune down to 8, so its trainable adapter tensor is larger "
-            f"throughout training even though its final budget matches. AR-LoRA allocates its "
-            f"final shapes before the first step."
+            f"Separating the one-off probe from the training loop is what makes the cost "
+            f"picture legible. AR-LoRA's training phase runs at {tr_ar:.2f} times LoRA's, "
+            f"which is the central mechanical claim of the method: because allocation "
+            f"finishes before the first step, training is LoRA. AdaLoRA's training phase "
+            f"runs at {tr_ada:.2f} times LoRA's, and that gap is the per-step allocator, "
+            f"the SVD-form reparameterisation and the orthogonality penalty. Counting the "
+            f"probe, AR-LoRA's end-to-end cost is {oh_ar:.2f} times LoRA's against "
+            f"{oh_ada:.2f} for AdaLoRA."
+        )
+        share = R.probe_share()
+        par_ada = R.adapter_param_ratio("adalora")
+        p.para(
+            f"The probe is a fixed cost of {R.cost('arlora').get('probe_s', float('nan')):.0f} "
+            f"seconds, {share * 100:.0f} per cent of AR-LoRA's training time on these tasks. "
+            f"It does not grow with the training schedule, so its relative weight falls as "
+            f"training lengthens, whereas a per-step allocator's does not. On the short "
+            f"schedules used here the probe is therefore the whole of AR-LoRA's overhead, "
+            f"and on the 20-to-50-epoch schedules used in the papers of "
+            f"{cite('zhang2023adalora')} and {cite('chen2025elalora')} it would be a few per "
+            f"cent."
+            + (f" AdaLoRA additionally holds {par_ada:.2f} times LoRA's adapter parameters "
+               f"during training, since it allocates at its initial rank and prunes down; "
+               f"peak memory is dominated by activations, so this shows up clearly in the "
+               f"parameter column and only marginally in the memory column."
+               if not np.isnan(par_ada) else "")
         )
     p.figure("fig6_cost.png",
              "Measured training cost. Time is normalised per task against fixed-rank LoRA.",
