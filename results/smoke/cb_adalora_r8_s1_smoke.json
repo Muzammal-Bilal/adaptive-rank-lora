@@ -22,28 +22,28 @@
     "grad_clip": 1.0,
     "dropout": 0.0,
     "train_n": null,
-    "max_steps": 12,
+    "max_steps": 10,
     "evals_per_run": 2,
     "precision": "fp32",
     "tag": "smoke",
     "output_dir": "results/smoke"
   },
   "test_metrics": {
-    "accuracy": 0.5178571428571429,
-    "f1_macro": 0.3353674040172896
+    "accuracy": 0.42857142857142855,
+    "f1_macro": 0.21956970232832304
   },
   "dev_metrics": {
-    "accuracy": 0.48,
-    "f1_macro": 0.32451499118165783
+    "accuracy": 0.44,
+    "f1_macro": 0.2888888888888889
   },
-  "primary": 0.3353674040172896,
+  "primary": 0.21956970232832304,
   "adapter_params": 55440,
   "allocation": null,
   "eranks": null,
   "probe_seconds": 0.0,
-  "train_seconds": 3.762312889099121,
+  "train_seconds": 3.4499614238739014,
   "peak_memory_mb": 0.0,
-  "steps": 12,
+  "steps": 10,
   "diverged": false,
   "notes": "",
   "extra": {
@@ -52,18 +52,18 @@
     "tinit": 1,
     "tfinal": 3,
     "effective_ranks": {
-      "model.bert.encoder.layer.0.attention.self.query": 7,
-      "model.bert.encoder.layer.0.attention.self.key": 10,
-      "model.bert.encoder.layer.0.attention.self.value": 8,
-      "model.bert.encoder.layer.0.attention.output.dense": 9,
-      "model.bert.encoder.layer.0.intermediate.dense": 9,
-      "model.bert.encoder.layer.0.output.dense": 9,
-      "model.bert.encoder.layer.1.attention.self.query": 8,
-      "model.bert.encoder.layer.1.attention.self.key": 7,
-      "model.bert.encoder.layer.1.attention.self.value": 9,
-      "model.bert.encoder.layer.1.attention.output.dense": 6,
-      "model.bert.encoder.layer.1.intermediate.dense": 5,
-      "model.bert.encoder.layer.1.output.dense": 9
+      "model.bert.encoder.layer.0.attention.self.query": 12,
+      "model.bert.encoder.layer.0.attention.self.key": 12,
+      "model.bert.encoder.layer.0.attention.self.value": 12,
+      "model.bert.encoder.layer.0.attention.output.dense": 12,
+      "model.bert.encoder.layer.0.intermediate.dense": 12,
+      "model.bert.encoder.layer.0.output.dense": 12,
+      "model.bert.encoder.layer.1.attention.self.query": 12,
+      "model.bert.encoder.layer.1.attention.self.key": 12,
+      "model.bert.encoder.layer.1.attention.self.value": 12,
+      "model.bert.encoder.layer.1.attention.output.dense": 12,
+      "model.bert.encoder.layer.1.intermediate.dense": 12,
+      "model.bert.encoder.layer.1.output.dense": 12
     }
   }
 }

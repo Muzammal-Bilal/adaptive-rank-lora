@@ -22,21 +22,21 @@
     "grad_clip": 1.0,
     "dropout": 0.0,
     "train_n": null,
-    "max_steps": 12,
+    "max_steps": 10,
     "evals_per_run": 2,
     "precision": "fp32",
     "tag": "smoke",
     "output_dir": "results/smoke"
   },
   "test_metrics": {
-    "accuracy": 0.6607142857142857,
-    "f1_macro": 0.4525030525030525
+    "accuracy": 0.5357142857142857,
+    "f1_macro": 0.35895522388059703
   },
   "dev_metrics": {
-    "accuracy": 0.72,
-    "f1_macro": 0.49335863377609107
+    "accuracy": 0.48,
+    "f1_macro": 0.32425892316999394
   },
-  "primary": 0.4525030525030525,
+  "primary": 0.35895522388059703,
   "adapter_params": 36864,
   "allocation": {
     "encoder.layer.0.attention.self.query": 8,
@@ -54,9 +54,9 @@
   },
   "eranks": null,
   "probe_seconds": 0.0,
-  "train_seconds": 2.3121590614318848,
+  "train_seconds": 3.036478042602539,
   "peak_memory_mb": 0.0,
-  "steps": 12,
+  "steps": 10,
   "diverged": false,
   "notes": "",
   "extra": {}

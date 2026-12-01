@@ -130,8 +130,14 @@ def build_datasets(
         return enc
 
     out = DatasetDict(train=split["train"], inner_dev=split["test"], test=test_split)
-    keep = ["input_ids", "attention_mask", "labels"]
+    # The tokenizer declares which inputs its model consumes; DeBERTa-v3 wants
+    # token_type_ids while RoBERTa does not, so the column set is not hard-coded.
+    keep = [*tokenizer.model_input_names, "labels"]
     for name, ds in out.items():
         tokenized = ds.map(tokenize, batched=True, remove_columns=ds.column_names)
-        out[name] = tokenized.with_format("torch", columns=[c for c in keep if c in tokenized.column_names])
+        drop = [c for c in tokenized.column_names if c not in keep]
+        # Deliberately left in plain Python lists: with_format("torch") routes through
+        # datasets' torch formatter, which imports torchvision.io.VideoReader and fails
+        # on image builds where that symbol is absent. The collator makes the tensors.
+        out[name] = tokenized.remove_columns(drop)
     return out
