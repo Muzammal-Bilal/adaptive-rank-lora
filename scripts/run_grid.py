@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 import time
 import traceback
@@ -34,6 +35,34 @@ def free_gpu():
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
         torch.cuda.reset_peak_memory_stats()
+
+
+def run_isolated(cfg, args) -> tuple[bool, str]:
+    """Run one config in a child process and report whether it produced a record.
+
+    Freeing CUDA memory from inside the process is only best-effort. A raised
+    exception keeps every frame of the failing call stack alive through its
+    traceback, which pins the backbone, the optimizer and their gradients; one
+    failure therefore leaves the card nearly full and every later config on the
+    same worker dies of an out-of-memory error it did not cause. That is how a
+    single bad run turned into three. Process exit hands the memory back to the
+    driver unconditionally, so each config starts on an empty card.
+    """
+    cmd = [sys.executable, str(Path(__file__).resolve()), args.grid,
+           "--only", result_path(cfg).stem,
+           "--output-dir", args.output_dir,
+           "--model", args.model,
+           "--precision", args.precision,
+           "--seeds", str(cfg.seed)]
+    proc = subprocess.run(cmd, text=True, capture_output=True)
+    tail = (proc.stdout or "").strip().splitlines()
+    if result_path(cfg).exists():
+        return True, tail[-1].split("... ")[-1] if tail else "done"
+    err = (proc.stderr or "").strip().splitlines()
+    for line in reversed(err):
+        if line and not line.startswith(" "):
+            return False, line[:200]
+    return False, f"child exited {proc.returncode} without writing a record"
 
 CORE_TASKS = ["cb", "rte", "mrpc", "stsb", "cola", "wic", "boolq"]
 # BoolQ is excluded from the sweep and ablations: at 8.5k examples and 256 tokens it
@@ -122,6 +151,9 @@ def main() -> int:
     ap.add_argument("--precision", default="fp16", choices=["fp16", "fp32"])
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--time-budget-min", type=float, default=None, help="stop before exceeding this")
+    ap.add_argument("--only", help="run exactly this one config label, in this process")
+    ap.add_argument("--in-process", action="store_true",
+                    help="run every config here instead of isolating each in a child")
     args = ap.parse_args()
 
     if args.list or not args.grid:
@@ -136,6 +168,11 @@ def main() -> int:
         cfg.precision = args.precision
     if args.tasks:
         configs = [c for c in configs if c.task in args.tasks]
+    if args.only:
+        configs = [c for c in configs if result_path(c).stem == args.only]
+        if not configs:
+            print(f"no config named {args.only} in grid {args.grid}")
+            return 2
 
     pending = [c for c in configs if not result_path(c).exists()]
     print(f"[{args.grid}] {len(configs)} configs, {len(pending)} pending", flush=True)
@@ -146,6 +183,7 @@ def main() -> int:
 
     started = time.time()
     failures = []
+    isolate = not args.in_process and not args.only
     for i, cfg in enumerate(pending, 1):
         elapsed_min = (time.time() - started) / 60
         if args.time_budget_min and elapsed_min > args.time_budget_min:
@@ -154,6 +192,12 @@ def main() -> int:
         label = result_path(cfg).stem
         print(f"[{i}/{len(pending)}] {label} ... ", end="", flush=True)
         t0 = time.time()
+        if isolate:
+            ok, detail = run_isolated(cfg, args)
+            print(f"{detail} ({time.time() - t0:.0f}s)", flush=True)
+            if not ok:
+                failures.append((label, detail))
+            continue
         try:
             res = run(cfg)
             flag = " DIVERGED" if res.diverged else ""
@@ -163,8 +207,6 @@ def main() -> int:
             print(f"FAILED: {exc}", flush=True)
             traceback.print_exc()
         finally:
-            # Every config builds a fresh backbone. Without this the allocator caches
-            # the previous run's blocks and the next run OOMs on a 16 GB card.
             free_gpu()
 
     if failures:
