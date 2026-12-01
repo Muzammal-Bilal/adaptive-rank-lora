@@ -21,6 +21,7 @@ import subprocess
 import sys
 import time
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -361,16 +362,57 @@ def pending_runs(job: Job) -> list[str]:
     return out
 
 
+AUTH_MARKERS = (
+    "save the token to",
+    "permission 'kernels",
+    "was denied",
+    "401",
+    "unauthorized",
+    "credentials",
+)
+
+
+class AuthExpired(RuntimeError):
+    """The Kaggle CLI can no longer authenticate."""
+
+
+def _check_auth(text: str) -> None:
+    low = text.lower()
+    if any(m in low for m in AUTH_MARKERS):
+        raise AuthExpired(text.strip().splitlines()[0] if text.strip() else "auth failed")
+
+
+def token_expiry() -> str:
+    """Remaining life of the OAuth token, or '' if a permanent API key is in use."""
+    path = Path.home() / ".kaggle" / "credentials.json"
+    if not path.exists():
+        return ""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        exp = data.get("access_token_expiration")
+        if not exp:
+            return ""
+        left = (datetime.fromisoformat(exp) - datetime.now(timezone.utc)).total_seconds()
+        return f"{left / 60:.0f} min"
+    except (ValueError, OSError):
+        return ""
+
+
 def _status_word(username: str, job: Job) -> str:
     """Extract the KernelWorkerStatus token.
 
     Matching loose keywords is unsafe: a 404 for a kernel that was never pushed
-    reads 'Client Error: Not Found', which would be misread as a failed run.
+    reads 'Client Error: Not Found', which would be misread as a failed run. An
+    expired token is worse still: every status call fails, every job looks absent,
+    and the orchestrator would push all of them at once and then report success.
     """
     proc = run_kaggle(["kernels", "status", f"{username}/{slug_for(job)}"], check=False)
     text = (proc.stdout or "") + (proc.stderr or "")
     m = re.search(r"KernelWorkerStatus\.(\w+)", text)
-    return m.group(1).lower() if m else "absent"
+    if m:
+        return m.group(1).lower()
+    _check_auth(text)
+    return "absent"
 
 
 def cmd_pending(args) -> int:
@@ -391,6 +433,22 @@ def cmd_orchestrate(args) -> int:
     fetched: set[str] = set()
     deadline = time.time() + args.timeout_min * 60
 
+    left = token_expiry()
+    if left:
+        print(f"WARNING: signed in with a short-lived OAuth token ({left} left). "
+              f"Place a permanent API token at ~/.kaggle/kaggle.json for unattended runs.",
+              flush=True)
+
+    try:
+        return _orchestrate_loop(args, username, jobs, fetched, deadline)
+    except AuthExpired as exc:
+        print(f"\nKaggle authentication failed: {exc}\n"
+              f"Re-authenticate, then rerun this command; it resumes from "
+              f"whatever records already exist.", flush=True)
+        return 2
+
+
+def _orchestrate_loop(args, username, jobs, fetched, deadline) -> int:
     while time.time() < deadline:
         states = {j.name: _status_word(username, j) for j in jobs}
         active = [n for n, s in states.items() if s in ("running", "queued")]
@@ -426,20 +484,30 @@ def cmd_orchestrate(args) -> int:
                     continue
                 fetched.discard(job.name)
                 print(f"[{job.name}] re-pushing for {len(pending[job.name])} missing runs")
-            attempts[job.name] = attempts.get(job.name, 0) + 1
             proc = run_kaggle(["kernels", "push", "-p", str(stage(job, username))], check=False)
-            out = (proc.stdout or proc.stderr).strip().splitlines()[-1:]
+            text = (proc.stdout or "") + (proc.stderr or "")
+            out = text.strip().splitlines()[-1:]
             print(f"[{job.name}] push: {out[0] if out else 'no output'}")
-            if "successfully pushed" in (proc.stdout or "").lower():
+            if "successfully pushed" in text.lower():
+                # Only a push that landed counts against the retry budget.
+                attempts[job.name] = attempts.get(job.name, 0) + 1
                 active.append(job.name)
+            else:
+                _check_auth(text)
 
-        remaining = [n for n, p in pending.items()
-                     if p and attempts.get(n, 0) <= args.max_attempts]
+        exhausted = [n for n, p in pending.items()
+                     if p and attempts.get(n, 0) > args.max_attempts]
+        remaining = [n for n, p in pending.items() if p and n not in exhausted]
         stamp = time.strftime("%H:%M:%S")
         n_missing = sum(len(p) for p in pending.values())
-        print(f"{stamp} active={active} missing={n_missing} remaining={remaining}", flush=True)
+        print(f"{stamp} active={active} missing={n_missing} remaining={remaining}"
+              + (f" exhausted={exhausted}" if exhausted else ""), flush=True)
         if not remaining:
-            print("All jobs finished.")
+            if n_missing:
+                print(f"Stopping with {n_missing} runs still missing: "
+                      f"{', '.join(exhausted)} kept coming back incomplete.")
+                return 1
+            print("All runs complete.")
             return 0
         time.sleep(args.poll_sec)
 
