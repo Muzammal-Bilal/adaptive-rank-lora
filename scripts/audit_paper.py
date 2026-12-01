@@ -197,6 +197,13 @@ def main() -> int:
     a.check(not bad_xref, "R5g section cross-references resolve",
             f"dangling: {bad_xref or 'none'}")
 
+    # R7c "prioritize the latest relevant studies while retaining foundational ones"
+    years = [int(y) for y in re.findall(r"\((\d{4})\)", "\n".join(refs))]
+    recent = sum(1 for y in years if y >= 2024)
+    a.check(recent >= len(years) // 3 and recent >= 6,
+            "R7c reference list favours recent work",
+            f"{recent} of {len(years)} from 2024 or later")
+
     # R8 code availability with a working repo URL and dataset URLs
     avail = re.search(r"^Code (and Data )?Availability$", joined, re.I | re.M)
     a.check(bool(avail), "R8a code availability section", avail.group(0) if avail else "none")
@@ -212,6 +219,10 @@ def main() -> int:
     bad = re.search(r"(ethics (approval|committee).{0,40}(granted|obtained|approved))"
                     r"|(exempt(ion)? (was )?(granted|obtained))", joined, re.I)
     a.check(not bad, "R9b no unevidenced approval claim", bad.group(0)[:40] if bad else "clean")
+    a.check(bool(re.search(r"licen[cs]e|permission|distributed for research", joined, re.I)),
+            "R9c dataset permissions addressed", "")
+    a.check(bool(re.search(r"personal|sensitive|privacy|human participants", joined, re.I)),
+            "R9d privacy position stated", "")
 
     # Integrity: a missing measurement renders as the MISSING sentinel, and most of
     # those land in result table cells, so the body text alone is not enough to check.
