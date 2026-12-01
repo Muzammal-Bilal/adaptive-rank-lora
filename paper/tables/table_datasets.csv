@@ -1,0 +1,8 @@
+Task,Benchmark,Classes,Metric,Max tokens,Epochs,Batch
+CB,SuperGLUE,3,f1_macro,256,15,32
+RTE,GLUE,2,accuracy,128,10,32
+MRPC,GLUE,2,f1,128,10,32
+STS-B,GLUE,regression,pearson,128,10,32
+CoLA,GLUE,2,matthews,128,10,32
+WiC,SuperGLUE,2,accuracy,128,10,32
+BoolQ,SuperGLUE,2,accuracy,256,5,16

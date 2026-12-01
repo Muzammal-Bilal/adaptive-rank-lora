@@ -1,0 +1,257 @@
+"""Read-only view over the experiment outputs used by the manuscript builder.
+
+Every sentence of the Results section is generated from these accessors. If a run
+is missing, the accessor reports it as missing rather than returning a plausible
+number, so the manuscript can never contain a value that was not measured.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from arlora.data import TASKS  # noqa: E402
+from arlora.stats import compare  # noqa: E402
+
+TASK_ORDER = ["cb", "rte", "mrpc", "stsb", "cola", "wic", "boolq"]
+PRETTY = {
+    "cb": "CB", "rte": "RTE", "mrpc": "MRPC", "stsb": "STS-B",
+    "cola": "CoLA", "wic": "WiC", "boolq": "BoolQ",
+}
+METRIC_LABEL = {
+    "accuracy": "Acc.", "f1": "F1", "f1_macro": "Macro-F1",
+    "matthews": "MCC", "pearson": "Pearson r",
+}
+MISSING = "n/a"
+
+
+@dataclass
+class Missing:
+    what: str
+
+    def __str__(self) -> str:
+        return MISSING
+
+
+class Results:
+    def __init__(self, results_dir: Path):
+        self.dir = results_dir
+        self.gaps: list[str] = []
+        csv = results_dir / "all_runs.csv"
+        self.df = pd.read_csv(csv) if csv.exists() else pd.DataFrame()
+        if self.df.empty:
+            self.gaps.append("results/all_runs.csv is empty or absent")
+        else:
+            for col in ("tag", "train_n", "diverged"):
+                if col not in self.df:
+                    self.df[col] = np.nan
+            self.df["tag"] = self.df["tag"].fillna("")
+        self.probes = {
+            p.stem: json.loads(p.read_text(encoding="utf-8"))
+            for p in sorted((results_dir / "probe").glob("*.json"))
+        }
+
+    # ---------------------------------------------------------------- slices
+    @property
+    def core(self) -> pd.DataFrame:
+        if self.df.empty:
+            return self.df
+        d = self.df
+        return d[(d.tag == "") & d.train_n.isna() & (~d.diverged.fillna(False))]
+
+    def tasks_present(self) -> list[str]:
+        if self.core.empty:
+            return []
+        return [t for t in TASK_ORDER if t in set(self.core.task)]
+
+    def cell(self, task: str, method: str, r_ref: int = 8) -> np.ndarray:
+        d = self.core
+        if d.empty:
+            return np.array([])
+        sub = d[(d.task == task) & (d.method == method) & (d.r_ref == r_ref)]
+        return sub.sort_values("seed")["primary"].to_numpy() * 100
+
+    def mean_std(self, task: str, method: str, r_ref: int = 8) -> tuple[float, float, int]:
+        v = self.cell(task, method, r_ref)
+        if v.size == 0:
+            return float("nan"), float("nan"), 0
+        return float(v.mean()), float(v.std(ddof=0)), int(v.size)
+
+    def fmt(self, task: str, method: str, r_ref: int = 8) -> str:
+        m, s, n = self.mean_std(task, method, r_ref)
+        if n == 0:
+            self.gaps.append(f"no runs for {task}/{method}/r={r_ref}")
+            return MISSING
+        return f"{m:.2f} ({s:.2f})"
+
+    # ------------------------------------------------------------- baselines
+    def best_fixed_rank(self, task: str) -> tuple[int, float] | None:
+        """Best fixed-rank LoRA for a task across every rank that was run."""
+        d = self.core
+        if d.empty:
+            return None
+        lora = d[(d.task == task) & (d.method == "lora")]
+        if lora.empty:
+            return None
+        per_rank = lora.groupby("r_ref")["primary"].mean() * 100
+        r = int(per_rank.idxmax())
+        return r, float(per_rank.max())
+
+    def ranks_swept(self) -> list[int]:
+        d = self.core
+        if d.empty:
+            return []
+        return sorted(int(r) for r in d[d.method == "lora"].r_ref.unique())
+
+    # ---------------------------------------------------------- significance
+    def test(self, task: str, a: str = "arlora", b: str = "lora"):
+        va, vb = self.cell(task, a), self.cell(task, b)
+        n = min(va.size, vb.size)
+        if n < 3:
+            return None
+        return compare(va[:n], vb[:n])
+
+    def win_loss(self, a: str = "arlora", b: str = "lora") -> tuple[int, int, int]:
+        wins = losses = ties = 0
+        for task in self.tasks_present():
+            ma, _, na = self.mean_std(task, a)
+            mb, _, nb = self.mean_std(task, b)
+            if na == 0 or nb == 0:
+                continue
+            if ma > mb:
+                wins += 1
+            elif ma < mb:
+                losses += 1
+            else:
+                ties += 1
+        return wins, losses, ties
+
+    def average_delta(self, a: str = "arlora", b: str = "lora") -> float:
+        deltas = []
+        for task in self.tasks_present():
+            ma, _, na = self.mean_std(task, a)
+            mb, _, nb = self.mean_std(task, b)
+            if na and nb:
+                deltas.append(ma - mb)
+        return float(np.mean(deltas)) if deltas else float("nan")
+
+    # ----------------------------------------------------------------- costs
+    def cost(self, method: str) -> dict[str, float]:
+        d = self.core
+        if d.empty:
+            return {}
+        sub = d[d.method == method]
+        if sub.empty:
+            return {}
+        return {
+            "train_s": float(sub.train_seconds.mean()),
+            "probe_s": float(sub.probe_seconds.fillna(0).mean()),
+            "total_s": float((sub.train_seconds + sub.probe_seconds.fillna(0)).mean()),
+            "memory_mb": float(sub.peak_memory_mb.mean()),
+            "params": float(sub.adapter_params.mean()),
+        }
+
+    def relative_overhead(self, method: str) -> float:
+        """Mean per-task training-time ratio against LoRA."""
+        d = self.core
+        if d.empty:
+            return float("nan")
+        d = d.copy()
+        d["total"] = d.train_seconds + d.probe_seconds.fillna(0)
+        base = d[d.method == "lora"].groupby("task")["total"].mean()
+        sub = d[d.method == method].groupby("task")["total"].mean()
+        shared = base.index.intersection(sub.index)
+        if shared.empty:
+            return float("nan")
+        return float((sub[shared] / base[shared]).mean())
+
+    # --------------------------------------------------------- low-data study
+    def budget_frame(self) -> pd.DataFrame:
+        if self.df.empty:
+            return pd.DataFrame()
+        return self.df[self.df.train_n.notna()]
+
+    def collapse_events(self, threshold: float = 10.0) -> list[dict]:
+        """Low-budget cells where a method falls far below LoRA at the same size."""
+        bf = self.budget_frame()
+        if bf.empty:
+            return []
+        out = []
+        grouped = bf.groupby(["task", "train_n", "method"])["primary"].mean() * 100
+        for (task, n), sub in grouped.groupby(level=[0, 1]):
+            flat = sub.droplevel([0, 1])
+            if "lora" not in flat:
+                continue
+            for method in ("adalora", "arlora"):
+                if method in flat and flat["lora"] - flat[method] >= threshold:
+                    out.append(
+                        {
+                            "task": task, "train_n": int(n), "method": method,
+                            "value": float(flat[method]), "lora": float(flat["lora"]),
+                            "delta": float(flat[method] - flat["lora"]),
+                        }
+                    )
+        return out
+
+    def worst_case_gap(self, method: str) -> dict | None:
+        """The single worst low-budget shortfall against LoRA, if any."""
+        events = [e for e in self.collapse_events(threshold=0.0) if e["method"] == method]
+        return min(events, key=lambda e: e["delta"]) if events else None
+
+    # ------------------------------------------------------------- ablations
+    def ablation(self, tag: str) -> tuple[float, int]:
+        if self.df.empty:
+            return float("nan"), 0
+        sub = self.df[(self.df.tag == tag) & (~self.df.diverged.fillna(False))]
+        if sub.empty:
+            return float("nan"), 0
+        return float(sub.primary.mean() * 100), len(sub)
+
+    def ablation_tasks(self) -> list[str]:
+        if self.df.empty:
+            return []
+        sub = self.df[self.df.tag.isin(["sensitivity", "depth", "uniform", "rmin1"])]
+        return [t for t in TASK_ORDER if t in set(sub.task)]
+
+    def arlora_on(self, tasks: list[str]) -> float:
+        """Mean AR-LoRA score restricted to the tasks used in the ablation."""
+        vals = [self.mean_std(t, "arlora")[0] for t in tasks]
+        vals = [v for v in vals if not np.isnan(v)]
+        return float(np.mean(vals)) if vals else float("nan")
+
+    # ----------------------------------------------------------------- probe
+    def probe_summary(self) -> dict | None:
+        if not self.probes:
+            return None
+        rec = next(iter(self.probes.values()))
+        er = np.array([m["erank"] for m in rec["modules"]])
+        ranks = np.array([m["rank"] for m in rec["modules"]])
+        sens = np.array([m["sensitivity"] for m in rec["modules"]])
+        with np.errstate(divide="ignore"):
+            corr = float(np.corrcoef(np.log10(sens + 1e-20), er)[0, 1])
+        return {
+            "task": rec["task"],
+            "model": rec["model"],
+            "min": float(er.min()),
+            "max": float(er.max()),
+            "mean": float(er.mean()),
+            "dispersion": float(er.std() / er.mean()),
+            "rank_min": int(ranks.min()),
+            "rank_max": int(ranks.max()),
+            "corr_with_sensitivity": corr,
+            "n_modules": len(rec["modules"]),
+            "probe_seconds": rec.get("probe_seconds", float("nan")),
+        }
+
+    def report_gaps(self) -> None:
+        if self.gaps:
+            print(f"\n{len(self.gaps)} data gaps; affected text is marked '{MISSING}':")
+            for g in dict.fromkeys(self.gaps):
+                print(f"  - {g}")

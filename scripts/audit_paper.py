@@ -1,0 +1,202 @@
+"""Audit the built manuscript against the assignment's explicit requirements.
+
+Every check maps to one numbered requirement in the assignment brief. Exits
+non-zero if any hard requirement fails so this can gate the final rebuild.
+"""
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+from pathlib import Path
+
+from docx import Document
+from docx.table import Table
+from docx.text.paragraph import Paragraph
+
+ROOT = Path(__file__).resolve().parents[1]
+
+ABSTRACT_PARTS = ("Objectives", "Methodology", "Results", "Conclusion")
+WORD_LIMIT = 10000
+ABSTRACT_LIMIT = 200
+REF_LIMIT = 25
+MIN_STUDIES = 10
+
+
+def iter_blocks(doc):
+    """Yield paragraphs and tables in true document order."""
+    body = doc.element.body
+    for child in body.iterchildren():
+        if child.tag.endswith("}p"):
+            yield Paragraph(child, doc)
+        elif child.tag.endswith("}tbl"):
+            yield Table(child, doc)
+
+
+def table_words(table: Table) -> int:
+    return sum(len(c.text.split()) for row in table.rows for c in row.cells)
+
+
+class Audit:
+    def __init__(self):
+        self.rows: list[tuple[bool, str, str]] = []
+
+    def check(self, ok: bool, name: str, detail: str = ""):
+        self.rows.append((bool(ok), name, detail))
+
+    def report(self) -> int:
+        width = max(len(n) for _, n, _ in self.rows)
+        failed = 0
+        for ok, name, detail in self.rows:
+            mark = "PASS" if ok else "FAIL"
+            if not ok:
+                failed += 1
+            print(f"  [{mark}] {name.ljust(width)}  {detail}")
+        print()
+        print(f"{len(self.rows) - failed}/{len(self.rows)} checks passed")
+        return failed
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--doc", default="paper/AR-LoRA.docx")
+    args = ap.parse_args()
+
+    path = ROOT / args.doc
+    if not path.exists():
+        print(f"missing {path}; run scripts/build_paper.py first")
+        return 1
+
+    doc = Document(str(path))
+    paras = [p for p in doc.paragraphs]
+    texts = [p.text.strip() for p in paras]
+    tables = doc.tables
+    a = Audit()
+
+    # R1 single column, no cover page, first page starts with the title
+    sect = doc.sections[0]
+    cols = sect._sectPr.xpath("./w:cols")
+    n_cols = int(cols[0].get(
+        "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}num", "1")) if cols else 1
+    a.check(n_cols == 1, "R1a single-column layout", f"{n_cols} column(s)")
+    first = next(t for t in texts if t)
+    a.check("Adaptive-Rank LoRA" in first, "R1b first line is the title", first[:58])
+    cover_words = ("Assignment No", "Submitted to", "Roll No", "Registration No")
+    a.check(not any(w.lower() in " ".join(texts[:12]).lower() for w in cover_words),
+            "R1c no cover page", "no cover-page fields found")
+
+    # R1d word count
+    total = sum(len(t.split()) for t in texts) + sum(table_words(t) for t in tables)
+    a.check(total <= WORD_LIMIT, "R1d word count <= 10000", f"{total} words")
+
+    # R2 structured abstract, <=200 words, four labelled parts
+    labelled = {}
+    for t in texts[:14]:
+        for part in ABSTRACT_PARTS:
+            if t.startswith(part + ":") or t.startswith(part + ". "):
+                labelled[part] = t
+    a.check(len(labelled) == 4, "R2a abstract has 4 labelled parts",
+            ", ".join(labelled) or "none found")
+    abs_words = sum(len(t.split()) for t in labelled.values())
+    a.check(abs_words <= ABSTRACT_LIMIT, "R2b abstract <= 200 words", f"{abs_words} words")
+
+    # R3 introduction ends with exactly three contribution bullets
+    intro_i = next((i for i, p in enumerate(paras)
+                    if re.fullmatch(r"1\.?\s+Introduction", p.text.strip())), None)
+    nxt = next((i for i, p in enumerate(paras)
+                if re.fullmatch(r"2\.?\s+\w.*", p.text.strip()) and i > (intro_i or 0)),
+               len(paras))
+    bullets = [p for p in paras[intro_i:nxt]
+               if p.style.name.startswith("List Bullet")] if intro_i is not None else []
+    a.check(len(bullets) == 3, "R3 exactly 3 contribution bullets", f"{len(bullets)} found")
+
+    # R4 literature table with >= 10 studies
+    lit = None
+    for t in tables:
+        head = " ".join(c.text for c in t.rows[0].cells).lower()
+        if "method" in head and "dataset" in head and "limitation" in head:
+            lit = t
+            break
+    n_studies = (len(lit.rows) - 1) if lit is not None else 0
+    a.check(n_studies >= MIN_STUDIES, "R4 literature table >= 10 studies",
+            f"{n_studies} studies")
+
+    # R5 methodology completeness, numbered equations, an algorithm, a workflow figure
+    joined = "\n".join(texts)
+    need = {
+        "dataset": r"\bdataset",
+        "preprocessing": r"preprocess|tokeniz",
+        "split": r"\bsplit",
+        "architecture": r"architect|algorithm",
+        "training setup": r"training setup|optimiser|optimizer",
+        "baselines": r"baseline",
+        "metrics": r"metric",
+        "reproducibility": r"reproduc",
+    }
+    missing = [k for k, pat in need.items() if not re.search(pat, joined, re.I)]
+    a.check(not missing, "R5a methodology covers all required parts",
+            "missing: " + ", ".join(missing) if missing else "all present")
+    eqs = re.findall(r"\((\d+)\)\s*$", joined, re.M)
+    a.check(len(eqs) >= 4, "R5b numbered equations", f"{len(eqs)} numbered")
+    alg = re.search(r"^Algorithm\s+1\.\s*(.{0,40})", joined, re.M)
+    a.check(bool(alg), "R5c algorithm proposed", alg.group(1) if alg else "none")
+    wf = re.search(r"^Figure\s+1\.\s*(.{0,40})", joined, re.M)
+    a.check(bool(wf) and "workflow" in joined.lower(),
+            "R5d labelled workflow diagram", wf.group(1) if wf else "none")
+
+    # every figure and table is cited in the prose
+    n_fig = len(re.findall(r"^Figure\s+(\d+)[.:]", joined, re.M))
+    n_tab = len(re.findall(r"^Table\s+([\d.]+)[.:]", joined, re.M))
+    fig_ids = set(re.findall(r"^Figure\s+(\d+)[.:]", joined, re.M))
+    tab_ids = set(re.findall(r"^Table\s+([\d.]+)[.:]", joined, re.M))
+    cited_f = set(re.findall(r"Figure\s+(\d+)(?![.:])", joined))
+    cited_t = set(re.findall(r"Table\s+([\d.]+)(?![.:])", joined))
+    a.check(fig_ids <= cited_f, "R5e every figure cited in text",
+            f"uncited: {sorted(fig_ids - cited_f) or 'none'}")
+    a.check(tab_ids <= cited_t, "R5f every table cited in text",
+            f"uncited: {sorted(tab_ids - cited_t) or 'none'}")
+
+    # R6 real editable tables, embedded images for figures
+    n_images = len(doc.inline_shapes)
+    a.check(len(tables) >= 6, "R6a native editable tables", f"{len(tables)} tables")
+    a.check(n_images >= 1, "R6b figures embedded as images", f"{n_images} images")
+    a.check(bool(re.search(r"matplotlib|generated by code|scripts/make_figures", joined, re.I)),
+            "R6c figures stated to be code-generated", "statement present")
+    pub = re.search(r"^Table\s+[\d.]+\.\s*Published results", joined, re.M)
+    a.check(bool(pub), "R6d comparison with published studies",
+            pub.group(0) if pub else "none")
+    a.check(bool(re.search(r"not directly comparable|protocol differ|differ in", joined, re.I)),
+            "R6e protocol differences identified", "caveat present")
+
+    # R7 reference cap
+    ref_i = next((i for i, t in enumerate(texts) if t.strip() == "References"), None)
+    refs = [t for t in texts[ref_i + 1:] if re.match(r"^\[\d+\]", t)] if ref_i else []
+    a.check(0 < len(refs) <= REF_LIMIT, "R7 references <= 25", f"{len(refs)} references")
+
+    # R8 code availability with a working repo URL and dataset URLs
+    a.check(bool(re.search(r"Code Availability", joined, re.I)), "R8a code availability section", "")
+    repo = re.search(r"https://github\.com/[\w.-]+/[\w.-]+", joined)
+    a.check(bool(repo), "R8b public GitHub link", repo.group(0) if repo else "none")
+    a.check(bool(re.search(r"huggingface\.co/datasets|gluebenchmark|super\.gluebenchmark", joined)),
+            "R8c public dataset URLs", "")
+    a.check(bool(re.search(r"requirements\.txt", joined)), "R8d requirements listed", "")
+    a.check(bool(re.search(r"python\s+scripts/", joined)), "R8e reproduction commands", "")
+
+    # R9 ethics without a blanket approval claim
+    a.check(bool(re.search(r"Ethical Considerations", joined, re.I)), "R9a ethics statement", "")
+    bad = re.search(r"(ethics (approval|committee).{0,40}(granted|obtained|approved))"
+                    r"|(exempt(ion)? (was )?(granted|obtained))", joined, re.I)
+    a.check(not bad, "R9b no unevidenced approval claim", bad.group(0)[:40] if bad else "clean")
+
+    # integrity: no fabricated numbers left in placeholders
+    a.check("n/a" not in joined or "--allow-gaps" in sys.argv,
+            "INTEGRITY all numbers populated",
+            f"{joined.count('n/a')} placeholders remain")
+
+    print(f"\nAudit of {path.name}\n")
+    failed = a.report()
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
