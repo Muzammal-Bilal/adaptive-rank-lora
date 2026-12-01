@@ -427,8 +427,10 @@ def refresh_login(reason: str = "") -> bool:
     token at ~/.kaggle/kaggle.json makes this unnecessary and is preferred.
     """
     print(f"[auth] refreshing Kaggle login{' - ' + reason if reason else ''}", flush=True)
-    proc = subprocess.run(kaggle_cli() + ["auth", "login"], capture_output=True,
-                          text=True, timeout=300)
+    # --force is required: the CLI refuses to re-run the flow while a credential
+    # file exists, even one that is minutes from expiring.
+    proc = subprocess.run(kaggle_cli() + ["auth", "login", "--force"],
+                          capture_output=True, text=True, timeout=300)
     text = (proc.stdout or "") + (proc.stderr or "")
     if "you are now logged in" in text.lower():
         print(f"[auth] refreshed; {token_expiry() or 'permanent key'} remaining", flush=True)
