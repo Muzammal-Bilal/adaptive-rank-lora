@@ -201,11 +201,23 @@ def run_kaggle(args: list[str], check: bool = True) -> subprocess.CompletedProce
     return proc
 
 
+# Kaggle has three credential formats and only the newest survives an unattended
+# run. A 'KGAT_'-prefixed token belongs in ~/.kaggle/access_token; putting it in
+# kaggle.json as a legacy key is silently rejected. OAuth tokens expire in under
+# three hours, which is shorter than this grid takes.
+TOKEN_PATH = Path.home() / ".kaggle" / "access_token"
+TOKEN_HELP = (
+    f"Create a token at https://www.kaggle.com/settings/api and save it to "
+    f"{TOKEN_PATH} (a bare 'KGAT_...' line, not JSON). 'kaggle auth login' also "
+    f"works but its token expires in under three hours."
+)
+
+
 def get_username() -> str:
     """Resolve the account name, which prefixes every kernel slug.
 
-    Token auth writes ~/.kaggle/kaggle.json; the OAuth flow (``kaggle auth login``)
-    does not, so fall back to asking the authenticated client.
+    Legacy token auth writes ~/.kaggle/kaggle.json; newer access-token and OAuth
+    logins do not, so fall back to asking the authenticated client.
     """
     cfg = Path.home() / ".kaggle" / "kaggle.json"
     if cfg.exists():
@@ -223,10 +235,7 @@ def get_username() -> str:
             return name
     except Exception:  # noqa: BLE001 - fall through to the instruction below
         pass
-    raise SystemExit(
-        "Not signed in to Kaggle. Run 'kaggle auth login', or create a token at "
-        "https://www.kaggle.com/settings/api and save it to ~/.kaggle/kaggle.json"
-    )
+    raise SystemExit(f"Not signed in to Kaggle. {TOKEN_HELP}")
 
 
 def cmd_plan(_args) -> int:
@@ -473,7 +482,7 @@ def refresh_login(reason: str = "") -> bool:
     The OAuth token lasts under three hours, which is shorter than the grid takes.
     The login round-trip needs no clicks while the browser session is still signed
     in, so renewing it on a timer keeps an unattended run alive. A permanent API
-    token at ~/.kaggle/kaggle.json makes this unnecessary and is preferred.
+    token at ~/.kaggle/access_token makes this unnecessary and is preferred.
     """
     print(f"[auth] refreshing Kaggle login{' - ' + reason if reason else ''}", flush=True)
     # --force is required: the CLI refuses to re-run the flow while a credential
@@ -533,7 +542,7 @@ def wait_for_account(expect: str | None, minutes: float) -> str:
                 f"no usable account after {minutes:.0f} min"
                 + (f" (waiting for '{expect}', found '{user or 'none'}')" if expect else ""))
         if not warned:
-            print(f"Waiting for {Path.home() / '.kaggle' / 'kaggle.json'}"
+            print(f"Waiting for {TOKEN_PATH}"
                   + (f" for account '{expect}'" if expect else "")
                   + f"; currently signed in as '{user or 'nobody'}'.", flush=True)
             warned = True
@@ -561,7 +570,7 @@ def cmd_orchestrate(args) -> int:
     left = token_expiry()
     if left:
         print(f"NOTE: signed in with a short-lived OAuth token ({left} left); it will be "
-              f"renewed automatically. A permanent API token at ~/.kaggle/kaggle.json "
+              f"renewed automatically. A permanent token at {TOKEN_PATH} "
               f"would remove the need.", flush=True)
 
     while True:
@@ -575,7 +584,7 @@ def cmd_orchestrate(args) -> int:
                   f"from the first.\n"
                   f"Fix: verify '{username}' at kaggle.com/settings, or sign in as the "
                   f"verified account by saving its API token to "
-                  f"{Path.home() / '.kaggle' / 'kaggle.json'}. Then rerun this command; "
+                  f"{TOKEN_PATH}. Then rerun this command; "
                   f"it resumes from whatever records already exist.", flush=True)
             return 3
         except AuthExpired as exc:
