@@ -158,6 +158,16 @@ class Results:
             "params": float(sub.adapter_params.mean()),
         }
 
+    def total_gpu_hours(self) -> float:
+        """Compute actually spent across every recorded run, for the ethics statement."""
+        if self.df.empty:
+            return float("nan")
+        total = (self.df.train_seconds.fillna(0) + self.df.probe_seconds.fillna(0)).sum()
+        return float(total) / 3600.0
+
+    def n_runs(self) -> int:
+        return int(len(self.df))
+
     def relative_overhead(self, method: str) -> float:
         """Mean per-task training-time ratio against LoRA."""
         d = self.core

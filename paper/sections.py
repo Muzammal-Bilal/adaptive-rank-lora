@@ -788,10 +788,12 @@ def discussion(p, R: Results):
         "The measurement in Section 5.1 is the most durable result of this study, and it is "
         "independent of whether AR-LoRA wins on accuracy. The number of directions a module's "
         "task gradient occupies varies by more than an order of magnitude across a single "
-        "encoder, and it is only weakly related to the magnitude-based score that the adaptive-"
-        "rank literature has standardised on. Any method that allocates capacity is implicitly "
-        "answering a dimensionality question with a magnitude statistic, and the two orderings "
-        "demonstrably differ."
+        "encoder, and it is not a restatement of the magnitude-based score that the adaptive-"
+        "rank literature has standardised on"
+        + (f": the two are correlated at r = {ps['corr_with_sensitivity']:.2f}. "
+           if ps else ". ")
+        + "Any method that allocates capacity is implicitly answering a dimensionality "
+        "question with a magnitude statistic, and the two orderings demonstrably differ."
     )
     p.para(
         "The depth ablation deserves emphasis rather than burial. Because measured effective "
@@ -882,9 +884,11 @@ def ethics(p, R: Results):
         "accuracy on these benchmarks should not be read as evidence of fairness. Second, the "
         "efficiency framing cuts both ways: lowering the compute cost of adaptation reduces the "
         "energy footprint of each experiment, which motivated the small-backbone design here, "
-        "while also lowering the barrier to producing task-specific models at volume. The "
-        "experiments reported in this paper consumed on the order of twenty GPU-hours on a "
-        "single T4."
+        "while also lowering the barrier to producing task-specific models at volume. "
+        + (f"The {R.n_runs()} runs reported here consumed {R.total_gpu_hours():.1f} "
+           f"GPU-hours on a single T4, measured from the run records rather than estimated."
+           if R.n_runs() else
+           "Measured compute for this study is reported with the released run records.")
     )
 
 
