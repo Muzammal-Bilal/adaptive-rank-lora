@@ -364,7 +364,6 @@ def pending_runs(job: Job) -> list[str]:
 
 AUTH_MARKERS = (
     "save the token to",
-    "permission 'kernels",
     "was denied",
     "401",
     "unauthorized",
@@ -376,10 +375,26 @@ class AuthExpired(RuntimeError):
     """The Kaggle CLI can no longer authenticate."""
 
 
+def auth_ok() -> bool:
+    """Probe authentication with a call that does not name a specific kernel.
+
+    Kaggle answers a request for a kernel that was never pushed with the same
+    'Permission ... was denied' text it uses for an expired token, so a per-kernel
+    error cannot distinguish the two. This asks a question that only needs a valid
+    identity, and its answer does.
+    """
+    proc = run_kaggle(["kernels", "list", "--mine", "--page-size", "1"], check=False)
+    text = ((proc.stdout or "") + (proc.stderr or "")).lower()
+    return not any(m in text for m in AUTH_MARKERS)
+
+
 def _check_auth(text: str) -> None:
     low = text.lower()
-    if any(m in low for m in AUTH_MARKERS):
-        raise AuthExpired(text.strip().splitlines()[0] if text.strip() else "auth failed")
+    if not any(m in low for m in AUTH_MARKERS):
+        return
+    if auth_ok():
+        return  # the identity is fine; this kernel just does not exist yet
+    raise AuthExpired(text.strip().splitlines()[0] if text.strip() else "auth failed")
 
 
 def token_expiry() -> str:
