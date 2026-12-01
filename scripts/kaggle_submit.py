@@ -399,20 +399,42 @@ def _check_auth(text: str) -> None:
     raise AuthExpired(text.strip().splitlines()[0] if text.strip() else "auth failed")
 
 
-def token_expiry() -> str:
-    """Remaining life of the OAuth token, or '' if a permanent API key is in use."""
+def token_minutes_left() -> float | None:
+    """Minutes before the OAuth token expires, or None if a permanent key is in use."""
     path = Path.home() / ".kaggle" / "credentials.json"
     if not path.exists():
-        return ""
+        return None
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        exp = data.get("access_token_expiration")
+        exp = json.loads(path.read_text(encoding="utf-8")).get("access_token_expiration")
         if not exp:
-            return ""
-        left = (datetime.fromisoformat(exp) - datetime.now(timezone.utc)).total_seconds()
-        return f"{left / 60:.0f} min"
+            return None
+        return (datetime.fromisoformat(exp) - datetime.now(timezone.utc)).total_seconds() / 60
     except (ValueError, OSError):
-        return ""
+        return None
+
+
+def token_expiry() -> str:
+    left = token_minutes_left()
+    return "" if left is None else f"{left:.0f} min"
+
+
+def refresh_login(reason: str = "") -> bool:
+    """Re-run the browser login to mint a fresh OAuth token.
+
+    The OAuth token lasts under three hours, which is shorter than the grid takes.
+    The login round-trip needs no clicks while the browser session is still signed
+    in, so renewing it on a timer keeps an unattended run alive. A permanent API
+    token at ~/.kaggle/kaggle.json makes this unnecessary and is preferred.
+    """
+    print(f"[auth] refreshing Kaggle login{' - ' + reason if reason else ''}", flush=True)
+    proc = subprocess.run(kaggle_cli() + ["auth", "login"], capture_output=True,
+                          text=True, timeout=300)
+    text = (proc.stdout or "") + (proc.stderr or "")
+    if "you are now logged in" in text.lower():
+        print(f"[auth] refreshed; {token_expiry() or 'permanent key'} remaining", flush=True)
+        return True
+    print(f"[auth] refresh failed: {text.strip().splitlines()[-1:] or 'no output'}", flush=True)
+    return False
 
 
 def _status_word(username: str, job: Job) -> str:
@@ -452,21 +474,28 @@ def cmd_orchestrate(args) -> int:
 
     left = token_expiry()
     if left:
-        print(f"WARNING: signed in with a short-lived OAuth token ({left} left). "
-              f"Place a permanent API token at ~/.kaggle/kaggle.json for unattended runs.",
-              flush=True)
+        print(f"NOTE: signed in with a short-lived OAuth token ({left} left); it will be "
+              f"renewed automatically. A permanent API token at ~/.kaggle/kaggle.json "
+              f"would remove the need.", flush=True)
 
-    try:
-        return _orchestrate_loop(args, username, jobs, fetched, deadline)
-    except AuthExpired as exc:
-        print(f"\nKaggle authentication failed: {exc}\n"
-              f"Re-authenticate, then rerun this command; it resumes from "
-              f"whatever records already exist.", flush=True)
-        return 2
+    while True:
+        try:
+            return _orchestrate_loop(args, username, jobs, fetched, deadline)
+        except AuthExpired as exc:
+            if time.time() >= deadline or not refresh_login(str(exc)[:60]):
+                print(f"\nKaggle authentication failed: {exc}\n"
+                      f"Re-authenticate, then rerun this command; it resumes from "
+                      f"whatever records already exist.", flush=True)
+                return 2
 
 
 def _orchestrate_loop(args, username, jobs, fetched, deadline) -> int:
     while time.time() < deadline:
+        # Renew before expiry rather than after: a token that dies between the
+        # status call and the push leaves a job neither running nor recorded.
+        left = token_minutes_left()
+        if left is not None and left < 20:
+            refresh_login(f"{left:.0f} min left")
         states = {j.name: _status_word(username, j) for j in jobs}
         active = [n for n, s in states.items() if s in ("running", "queued")]
         done = [n for n, s in states.items() if s in ("complete", "error")]
