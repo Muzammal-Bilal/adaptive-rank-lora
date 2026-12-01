@@ -23,6 +23,18 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from arlora.train import RunConfig, run  # noqa: E402
 
+
+def free_gpu():
+    """Release everything the previous run held before building the next model."""
+    import gc
+
+    import torch
+
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+        torch.cuda.reset_peak_memory_stats()
+
 CORE_TASKS = ["cb", "rte", "mrpc", "stsb", "cola", "wic", "boolq"]
 # BoolQ is excluded from the sweep and ablations: at 8.5k examples and 256 tokens it
 # costs more than the four small tasks combined.
@@ -145,6 +157,10 @@ def main() -> int:
             failures.append((label, repr(exc)))
             print(f"FAILED: {exc}", flush=True)
             traceback.print_exc()
+        finally:
+            # Every config builds a fresh backbone. Without this the allocator caches
+            # the previous run's blocks and the next run OOMs on a 16 GB card.
+            free_gpu()
 
     if failures:
         out = Path(args.output_dir) / f"_failures_{args.grid}.json"
