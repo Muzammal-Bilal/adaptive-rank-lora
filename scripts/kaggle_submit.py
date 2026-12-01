@@ -51,9 +51,9 @@ JOBS: tuple[Job, ...] = (
         "tuned fixed-rank LoRA baseline"),
     Job("ablate", "ablate", (), (1, 2), 300,
         "probe signal, rank floor, alpha mode, probe length"),
-    Job("full", "full", (), (1, 2, 3), 120,
-        "full fine-tuning reference (optional)"),
 )
+# grid_full is kept in run_grid for anyone with more quota, but a full fine-tuning
+# reference supports no claim in the paper, so it is not scheduled here.
 BY_NAME = {j.name: j for j in JOBS}
 
 

@@ -828,7 +828,10 @@ def limitations(p, R: Results):
         "than those in the papers whose numbers appear in Section 5.8, which depresses absolute "
         "scores. A single learning rate is shared by all methods and tasks rather than swept "
         "per task; the sweep that was affordable was over rank, chosen because rank is the axis "
-        "the audits identify as decisive for this class of claim. Only one backbone is studied, "
+        "the audits identify as decisive for this class of claim. The ablations run on a "
+        "subset of the tasks with two seeds rather than on the full grid, for the same "
+        "reason, so they isolate the direction of each design choice more reliably than its "
+        "magnitude. Only one backbone is studied, "
         f"and it is an encoder; whether the depth profile of {MODEL} transfers to decoder-only "
         "models at billion-parameter scale is untested and is the most important open question."
     )

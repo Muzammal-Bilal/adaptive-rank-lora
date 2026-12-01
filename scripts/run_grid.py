@@ -40,6 +40,11 @@ CORE_TASKS = ["cb", "rte", "mrpc", "stsb", "cola", "wic", "boolq"]
 # costs more than the four small tasks combined.
 SWEEP_TASKS = ["cb", "rte", "mrpc", "stsb", "cola", "wic"]
 SMALL_TASKS = ["cb", "rte", "cola"]
+# Ablations hold everything but one design choice fixed, so they need breadth of
+# variants more than breadth of tasks. CoLA costs as much as CB and RTE together,
+# and measured timings put the full plan over the 30 GPU-hour weekly quota, so the
+# ablation grid runs on the two cheap tasks and the paper says so.
+ABLATION_TASKS = ["cb", "rte"]
 DEFAULT_SEEDS = [1, 2, 3, 4, 5]
 
 
@@ -68,7 +73,7 @@ def grid_budget(seeds):
 
 
 def grid_ablate(seeds):
-    for task, seed in product(SMALL_TASKS, seeds[:2]):
+    for task, seed in product(ABLATION_TASKS, seeds[:2]):
         # Which signal? 'depth' is the free heuristic that reproduces the shape of the
         # measured allocation, so it bounds how much the probe itself is worth.
         for signal in ["sensitivity", "erank_x_sens", "nuclear", "depth", "uniform"]:
