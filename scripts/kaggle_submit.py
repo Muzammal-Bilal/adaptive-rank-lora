@@ -153,13 +153,31 @@ def run_kaggle(args: list[str], check: bool = True) -> subprocess.CompletedProce
 
 
 def get_username() -> str:
+    """Resolve the account name, which prefixes every kernel slug.
+
+    Token auth writes ~/.kaggle/kaggle.json; the OAuth flow (``kaggle auth login``)
+    does not, so fall back to asking the authenticated client.
+    """
     cfg = Path.home() / ".kaggle" / "kaggle.json"
-    if not cfg.exists():
-        raise SystemExit(
-            "No Kaggle credentials. Create a token at https://www.kaggle.com/settings "
-            "(API -> Create New Token) and save it to ~/.kaggle/kaggle.json"
-        )
-    return json.loads(cfg.read_text())["username"]
+    if cfg.exists():
+        try:
+            return json.loads(cfg.read_text())["username"]
+        except (ValueError, KeyError):
+            pass
+    try:
+        from kaggle.api.kaggle_api_extended import KaggleApi
+
+        api = KaggleApi()
+        api.authenticate()
+        name = api.get_config_value("username")
+        if name:
+            return name
+    except Exception:  # noqa: BLE001 - fall through to the instruction below
+        pass
+    raise SystemExit(
+        "Not signed in to Kaggle. Run 'kaggle auth login', or create a token at "
+        "https://www.kaggle.com/settings/api and save it to ~/.kaggle/kaggle.json"
+    )
 
 
 def cmd_plan(_args) -> int:
