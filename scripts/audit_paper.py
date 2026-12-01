@@ -15,6 +15,9 @@ from docx.table import Table
 from docx.text.paragraph import Paragraph
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "paper"))
+
+from results_facade import MISSING  # noqa: E402
 
 ABSTRACT_PARTS = ("Objectives", "Methodology", "Results", "Conclusion")
 WORD_LIMIT = 10000
@@ -210,10 +213,14 @@ def main() -> int:
                     r"|(exempt(ion)? (was )?(granted|obtained))", joined, re.I)
     a.check(not bad, "R9b no unevidenced approval claim", bad.group(0)[:40] if bad else "clean")
 
-    # integrity: no fabricated numbers left in placeholders
-    a.check("n/a" not in joined or "--allow-gaps" in sys.argv,
-            "INTEGRITY all numbers populated",
-            f"{joined.count('n/a')} placeholders remain")
+    # Integrity: a missing measurement renders as the MISSING sentinel, and most of
+    # those land in result table cells, so the body text alone is not enough to check.
+    # Legitimately inapplicable cells use an em dash instead, so the two never collide.
+    everywhere = joined + " " + " ".join(table_text(t) for t in tables)
+    n_missing = everywhere.count(MISSING)
+    a.check(n_missing == 0, "INTEGRITY every reported value measured",
+            "all populated" if not n_missing else
+            f"{n_missing} '{MISSING}' placeholders remain (runs still pending)")
 
     print(f"\nAudit of {path.name}\n")
     failed = a.report()
