@@ -22,8 +22,10 @@ from matplotlib.patches import FancyArrowPatch, FancyBboxPatch  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "paper"))
 
 from arlora.data import TASKS  # noqa: E402
+from results_facade import Results  # noqa: E402
 
 KINDS = ["Wq", "Wk", "Wv", "Wo", "Wf1", "Wf2"]
 TASK_ORDER = ["cb", "rte", "mrpc", "stsb", "cola", "wic", "boolq"]
@@ -60,18 +62,37 @@ class Context:
         self.tables = tables
         figures.mkdir(parents=True, exist_ok=True)
         tables.mkdir(parents=True, exist_ok=True)
-        csv = results / "all_runs.csv"
-        self.runs = pd.read_csv(csv) if csv.exists() else None
+        # The manuscript reads its numbers through the facade. Figures read the
+        # same object so that a run the tables exclude cannot reappear in a plot.
+        facade = Results(results)
+        self.runs = None if facade.df.empty else facade.df
         self.probes = {
             p.stem: json.loads(p.read_text(encoding="utf-8"))
             for p in sorted((results / "probe").glob("*.json"))
         }
 
     def core(self) -> pd.DataFrame | None:
+        """Every untagged full-data run, matching the facade's `core` exactly.
+
+        Collapsed runs are kept here because they are still honest measurements
+        of what a run cost: it occupied the GPU for its full schedule whether or
+        not it learned anything. Only their scores are meaningless, so the score
+        figures draw from `scored` instead.
+        """
         if self.runs is None:
             return None
         df = self.runs
         return df[(df.tag.isna() | (df.tag == "")) & df.train_n.isna() & (~df.diverged)]
+
+    def scored(self) -> pd.DataFrame | None:
+        """Core runs whose metric means something.
+
+        A collapsed run sits exactly on the constant-prediction score, so leaving
+        it in widens a box or drags a point toward a number the method never
+        produced, and the figure then contradicts the table beside it.
+        """
+        core = self.core()
+        return core if core is None or core.empty else core[~core.collapsed]
 
     def matched(self) -> pd.DataFrame | None:
         """Core runs at the reference rank only, matching the manuscript's tables.
@@ -220,13 +241,22 @@ def fig_allocation(ctx: Context):
         for m in mods:
             grid[KINDS.index(m["kind"]), m["layer"]] = m["rank"]
         im = ax.imshow(grid, aspect="auto", cmap="RdYlBu_r", origin="lower")
-        ax.set_yticks(range(len(KINDS)), KINDS, fontsize=7)
+        ax.set_yticks(range(len(KINDS)), KINDS, fontsize=8)
         ax.set_xlabel("Encoder layer")
         ax.set_title(f"{PRETTY.get(rec['task'], rec['task'])}  (budget = LoRA $r$=8)", fontsize=8.5)
+        # RdYlBu_r runs dark at both ends, so a single ink colour is unreadable
+        # on either the lowest or the highest ranks. Pick per cell against the
+        # luminance of the colour the cell was actually given.
+        norm = im.norm
         for i in range(len(KINDS)):
             for j in range(n_layers):
-                if not np.isnan(grid[i, j]):
-                    ax.text(j, i, f"{int(grid[i, j])}", ha="center", va="center", fontsize=5.5)
+                if np.isnan(grid[i, j]):
+                    continue
+                r, g, b, _ = im.cmap(norm(grid[i, j]))
+                lum = 0.299 * r + 0.587 * g + 0.114 * b
+                ax.text(j, i, f"{int(grid[i, j])}", ha="center", va="center",
+                        fontsize=7, fontweight="bold",
+                        color="white" if lum < 0.55 else "black")
         fig.colorbar(im, ax=ax, label="allocated rank", fraction=0.046)
     fig.tight_layout()
     return ctx.save(fig, "fig3_allocation.png")
@@ -276,30 +306,46 @@ def fig_budget(ctx: Context):
 # Figure 5: accuracy against parameter budget
 # --------------------------------------------------------------------------- #
 def fig_pareto(ctx: Context):
-    core = ctx.core()
+    core = ctx.scored()
     if core is None or core.empty:
         print("  [skip] fig5: no core runs")
         return None
     tasks = [t for t in TASK_ORDER if t in set(core.task)]
-    fig, axes = plt.subplots(1, len(tasks), figsize=(2.6 * len(tasks), 2.8), squeeze=False)
-    for ax, task in zip(axes[0], tasks):
+    # Seven panels on one row compress each to about an inch, which shrinks the
+    # tick labels past legibility once the figure is scaled into the column.
+    # A grid keeps every panel square, and the spare cell holds the legend.
+    ncols = 4
+    nrows = -(-len(tasks) // ncols)
+    fig, axes = plt.subplots(nrows, ncols, figsize=(2.85 * ncols, 2.65 * nrows),
+                             squeeze=False)
+    flat = axes.flatten()
+    handles: list = []
+    for ax, task in zip(flat, tasks):
         sub = core[core.task == task]
         for method in ["lora", "adalora", "arlora"]:
             m = sub[sub.method == method]
             if m.empty:
                 continue
             g = m.groupby("adapter_params")["primary"]
-            ax.errorbar(
+            line = ax.errorbar(
                 np.array(sorted(g.groups)) / 1e6,
                 g.mean().to_numpy() * 100,
                 yerr=g.std().fillna(0).to_numpy() * 100,
-                marker="o", ms=4, lw=1.2, capsize=2,
+                marker="o", ms=5, lw=1.6, capsize=3,
                 color=COLORS[method], label=METHOD_LABEL[method],
             )
-        ax.set_xlabel("Adapter params (M)")
-        ax.set_ylabel(f"{TASKS[task].metric} (%)")
-        ax.set_title(PRETTY.get(task, task), fontsize=8.5)
-    axes[0][0].legend(fontsize=6.5, frameon=False)
+            if len(handles) < 3:
+                handles.append(line)
+        ax.set_xlabel("Adapter params (M)", fontsize=9)
+        metric = TASKS[task].metric
+        ax.set_ylabel(f"{METRIC_LABEL.get(metric, metric)} (%)", fontsize=9)
+        ax.set_title(PRETTY.get(task, task), fontsize=10.5, fontweight="bold")
+        ax.tick_params(labelsize=8.5)
+    for ax in flat[len(tasks):]:
+        ax.axis("off")
+    legend_ax = flat[len(tasks)] if len(tasks) < len(flat) else flat[0]
+    legend_ax.legend(handles, [METHOD_LABEL[m] for m in ["lora", "adalora", "arlora"]],
+                     fontsize=10, frameon=False, loc="center")
     fig.tight_layout()
     return ctx.save(fig, "fig5_pareto.png")
 
@@ -351,13 +397,13 @@ def fig_cost(ctx: Context):
 # Figure 7: seed dispersion
 # --------------------------------------------------------------------------- #
 def fig_variance(ctx: Context):
-    core = ctx.core()
+    core = ctx.scored()
     if core is None or core.empty:
         print("  [skip] fig7: no core runs")
         return None
     tasks = [t for t in TASK_ORDER if t in set(core.task)]
     methods = [m for m in ["lora", "adalora", "arlora"] if m in set(core.method)]
-    fig, ax = plt.subplots(figsize=(1.35 * len(tasks) + 2.0, 3.1))
+    fig, ax = plt.subplots(figsize=(1.35 * len(tasks) + 2.0, 4.2))
     width = 0.8 / len(methods)
     for i, method in enumerate(methods):
         data, pos = [], []
@@ -373,11 +419,14 @@ def fig_variance(ctx: Context):
         for patch in bp["boxes"]:
             patch.set_facecolor(COLORS[method])
             patch.set_alpha(0.75)
-    ax.set_xticks(range(len(tasks)), [PRETTY.get(t, t) for t in tasks])
-    ax.set_ylabel("Primary metric (%)")
-    ax.set_title("Spread over 5 seeds")
+    ax.set_xticks(range(len(tasks)), [PRETTY.get(t, t) for t in tasks], fontsize=10)
+    ax.tick_params(axis="y", labelsize=9)
+    ax.set_ylabel("Primary metric (%)", fontsize=10)
+    ax.set_title("Spread over seeds (runs that collapsed to a constant prediction excluded)",
+                 fontsize=10)
     handles = [plt.Rectangle((0, 0), 1, 1, fc=COLORS[m], alpha=0.75) for m in methods]
-    ax.legend(handles, [METHOD_LABEL[m] for m in methods], fontsize=7, frameon=False)
+    ax.legend(handles, [METHOD_LABEL[m] for m in methods], fontsize=9, frameon=False,
+              ncol=3, loc="lower center")
     fig.tight_layout()
     return ctx.save(fig, "fig7_variance.png")
 
