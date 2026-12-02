@@ -170,7 +170,11 @@ class Results:
         d = self.core
         if d.empty:
             return None
-        lora = d[(d.task == task) & (d.method == "lora")]
+        # Collapsed runs are excluded here for the same reason they are excluded
+        # from the main table. Leaving them in would make the tuned baseline for
+        # a task disagree with the r=8 column of that same task, and would credit
+        # the proposed method with a gain over a number no method produced.
+        lora = d[(d.task == task) & (d.method == "lora") & (~d.collapsed)]
         if lora.empty:
             return None
         per_rank = lora.groupby("r_ref")["primary"].mean() * 100

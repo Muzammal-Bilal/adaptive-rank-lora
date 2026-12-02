@@ -93,6 +93,9 @@ python scripts/make_figures.py
 # 7. Rebuild the manuscript, then check it against the submission requirements
 python scripts/build_paper.py
 python scripts/audit_paper.py
+
+# 8. Optional: export the manuscript as PDF (needs Word or LibreOffice)
+python scripts/export_pdf.py
 ```
 
 Each grid is resumable. Re-running the same command skips any configuration that
@@ -117,7 +120,9 @@ scripts/
   aggregate.py     Collect run JSONs into results/all_runs.csv and run the tests
   make_figures.py  Regenerate every figure and the CSV tables
   build_paper.py   Assemble the manuscript .docx from the measured results
-  audit_paper.py   30 checks mapping the manuscript to the submission requirements
+  audit_paper.py   34 checks mapping the manuscript to the submission requirements
+  export_pdf.py    Convert the built .docx to PDF via Word or LibreOffice
+  dump_paper.py    Dump the .docx to plain text for proofreading
   inspect_probe.py Dump probe effective ranks and the induced allocation
   kaggle_submit.py Push, poll and fetch the grids as Kaggle GPU kernels
   smoke_test.py    Fast end-to-end check before spending GPU quota

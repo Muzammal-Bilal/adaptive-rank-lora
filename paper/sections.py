@@ -766,11 +766,13 @@ def results(p, R: Results):
     )
     rows = [["Task", "Comparison", "Mean \u0394", "95% CI", "p", "W/L", "Significant"]]
     n_sig = 0
+    untested = []
     for t in tasks:
         for a, b, lbl in [("arlora", "lora", "AR-LoRA \u2212 LoRA"),
                           ("arlora", "adalora", "AR-LoRA \u2212 AdaLoRA")]:
             test = R.test(t, a, b)
             if test is None:
+                untested.append(PRETTY.get(t, t))
                 continue
             n_sig += int(test.significant)
             rows.append([
@@ -784,10 +786,17 @@ def results(p, R: Results):
             key="sig", widths=[0.9, 1.7, 0.9, 1.4, 0.7, 0.7, 0.9], font_size=8.5)
     if len(rows) > 1:
         p.para(
-            f"Of {len(rows) - 1} paired comparisons, {n_sig} reach p < 0.05. With five seeds "
-            f"the Wilcoxon test has limited power, so an absence of significance should be read "
-            f"as an absence of evidence rather than as evidence of equivalence; the bootstrap "
-            f"intervals are the more informative column."
+            f"Of {len(rows) - 1} paired comparisons, {n_sig} reach p < 0.05. That threshold is "
+            f"not attainable here: the two-sided Wilcoxon signed-rank test on five pairs has a "
+            f"smallest possible p-value of 0.0625, which even a clean five-nil sweep returns, "
+            f"as the CB and RTE rows against AdaLoRA show. Reporting significance at five seeds "
+            f"is therefore a formality, and an absence of it is an absence of evidence rather "
+            f"than evidence of equivalence. The bootstrap intervals are the informative column: "
+            f"where they exclude zero by a wide margin, as against AdaLoRA on CB and RTE, the "
+            f"effect is real whatever the rank test reports."
+            + (f" {', '.join(sorted(set(untested)))} is omitted because, after excluding "
+               f"collapsed runs, fewer than three seeds remain that both methods completed, "
+               f"and a paired test over two seeds would be meaningless." if untested else "")
         )
 
     # 5.8 published comparison
@@ -841,7 +850,7 @@ def discussion(p, R: Results):
         "task gradient occupies varies by more than an order of magnitude across a single "
         "encoder, and it is not a restatement of the magnitude-based score that the adaptive-"
         "rank literature has standardised on"
-        + (f": the two are correlated at r = {ps['corr_with_sensitivity']:.2f}. "
+        + (f": the two are strongly anti-correlated, at r = {ps['corr_with_sensitivity']:.2f}. "
            if ps else ". ")
         + "Any method that allocates capacity is implicitly answering a dimensionality "
         "question with a magnitude statistic, and the two orderings demonstrably differ."
@@ -959,9 +968,9 @@ def conclusion(p, R: Results):
         + (f"trains in {oh:.2f} times the wall-clock time of plain LoRA. "
            if not np.isnan(oh) else "adds no per-step training overhead. ")
         + "Measured effective rank proves strongly non-uniform across an encoder and "
-        + (f"correlates with the sensitivity score the literature relies on at "
+        + (f"anti-correlated with the sensitivity score the literature relies on, at "
            f"r = {R.probe_summary()['corr_with_sensitivity']:.2f}, "
-           if R.probe_summary() else "is not redundant with the sensitivity score, ")
+           if R.probe_summary() else "not redundant with the sensitivity score, ")
         + "which makes the choice of allocation signal a substantive and so far unexamined "
         "design decision. "
         "Consistent with recent audits, accuracy differences between allocation strategies at "
