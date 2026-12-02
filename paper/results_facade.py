@@ -32,6 +32,9 @@ METRIC_LABEL = {
 MISSING = "n/a"
 # The rank every method is budget-matched at; the sweep varies it for the baseline.
 R_REF = 8
+# How close to the constant-prediction score counts as having learned nothing. The
+# failures land exactly on it, so this only has to survive float round-trips.
+COLLAPSE_TOL = 1e-3
 
 
 @dataclass
@@ -59,6 +62,40 @@ class Results:
             p.stem: json.loads(p.read_text(encoding="utf-8"))
             for p in sorted((results_dir / "probe").glob("*.json"))
         }
+        base = results_dir / "majority_baselines.json"
+        self.baselines = json.loads(base.read_text(encoding="utf-8")) if base.exists() else {}
+        if not self.df.empty:
+            self.df["collapsed"] = [self._is_collapsed(r) for r in self.df.itertuples()]
+
+    def _is_collapsed(self, row) -> bool:
+        """True when a run scored what a constant prediction would score.
+
+        A run that fails to learn does not land on a random score, it lands on the
+        best constant prediction, so every failed seed returns the identical number.
+        Averaged in with runs that did learn, those numbers do not add noise, they
+        move the mean toward a baseline that has nothing to do with the method.
+        """
+        ref = self.baselines.get(getattr(row, "task", ""))
+        if not ref or not np.isfinite(getattr(row, "primary", np.nan)):
+            return False
+        return abs(float(row.primary) - float(ref["primary"])) < COLLAPSE_TOL
+
+    def collapse_counts(self, task: str, method: str) -> tuple[int, int]:
+        """Collapsed and total runs for one cell of the main table."""
+        d = self.matched
+        if d.empty:
+            return 0, 0
+        sub = d[(d.task == task) & (d.method == method)]
+        return int(sub.collapsed.sum()), int(len(sub))
+
+    def collapse_table(self) -> list[tuple[str, str, int, int]]:
+        rows = []
+        for task in self.tasks_present():
+            for method in ("lora", "adalora", "arlora"):
+                n_bad, n = self.collapse_counts(task, method)
+                if n_bad:
+                    rows.append((task, method, n_bad, n))
+        return rows
 
     # ---------------------------------------------------------------- slices
     @property
