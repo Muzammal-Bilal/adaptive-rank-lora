@@ -64,6 +64,41 @@ class Audit:
         return failed
 
 
+def commands_parse(cmds: list[str]) -> tuple[bool, str, str]:
+    """Check every reproduction command the paper prints is one the code accepts.
+
+    A command that is merely plausible is worse than no command: the reader finds
+    out it is wrong only after installing the stack. Argparse rejects unknown
+    flags, so asking each script to parse its own arguments catches a renamed or
+    invented option without running any training.
+    """
+    import shlex
+    import subprocess
+
+    broken = []
+    for cmd in cmds:
+        parts = shlex.split(cmd)
+        script = ROOT / parts[1]
+        if not script.exists():
+            broken.append(f"{parts[1]} does not exist")
+            continue
+        # Appending --help would not work: argparse acts on it the moment it is
+        # read and exits zero, before it ever reports the unknown flags beside it.
+        # Reading the options out of the help text and checking the command
+        # against them tests the same thing without running anything.
+        proc = subprocess.run([sys.executable, str(script), "--help"],
+                              capture_output=True, text=True, cwd=ROOT, timeout=120)
+        if proc.returncode != 0:
+            broken.append(f"{parts[1]} --help failed")
+            continue
+        known = set(re.findall(r"--[\w-]+", proc.stdout))
+        unknown = [a for a in parts[2:] if a.startswith("-") and a not in known]
+        if unknown:
+            broken.append(f"{parts[1]} rejects {' '.join(unknown)}")
+    return (not broken, "R8f documented commands are valid",
+            "all accepted" if not broken else "; ".join(broken))
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--doc", default="paper/AR-LoRA.docx")
@@ -212,7 +247,9 @@ def main() -> int:
     a.check(bool(re.search(r"huggingface\.co/datasets|gluebenchmark|super\.gluebenchmark", joined)),
             "R8c public dataset URLs", "")
     a.check(bool(re.search(r"requirements\.txt", joined)), "R8d requirements listed", "")
-    a.check(bool(re.search(r"python\s+scripts/", joined)), "R8e reproduction commands", "")
+    cmds = sorted(set(re.findall(r"python\s+scripts/\S+(?:[^\n\S]+--?\S+|[^\n\S]+\w+)*", joined)))
+    a.check(bool(cmds), "R8e reproduction commands", f"{len(cmds)} commands")
+    a.check(*commands_parse(cmds))
 
     # R9 ethics without a blanket approval claim
     a.check(bool(re.search(r"Ethical Considerations", joined, re.I)), "R9a ethics statement", "")
