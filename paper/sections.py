@@ -49,15 +49,15 @@ def front_matter(p, R: Results):
         "Objectives",
         "Adaptive-rank LoRA variants spread a fixed parameter budget unevenly across "
         "modules, but all published methods score modules by first-order weight "
-        "sensitivity and edit ranks during training, adding overhead and collapsing under "
-        "small training budgets. We ask whether one pre-training measurement of gradient "
+        "sensitivity and edit ranks during training, adding overhead and collapsing at "
+        "small budgets. We ask whether one pre-training measurement of gradient "
         "intrinsic dimensionality allocates rank as well, at no training cost.",
     )
     p.labelled(
         "Methodology",
         "AR-LoRA accumulates each matrix's task gradient over a short probe, scores it by "
         "the exponential Shannon entropy of its singular-value spectrum, and water-fills a "
-        "budget identical to fixed-rank LoRA under a per-module rank floor. "
+        "budget identical to fixed-rank LoRA under a rank floor. "
         f"{MODEL} is evaluated on {n_tasks} GLUE and SuperGLUE tasks, five seeds, against "
         "LoRA, rank-swept LoRA and AdaLoRA, with paired bootstrap intervals and Wilcoxon "
         "tests.",
@@ -67,7 +67,7 @@ def front_matter(p, R: Results):
         (
             f"At a matched parameter count AR-LoRA moves the mean score "
             f"{_signed(delta_lora)} points against LoRA and {_signed(delta_ada)} against "
-            f"AdaLoRA, training at {_n(train_oh)} times LoRA's wall-clock time plus a "
+            f"AdaLoRA at a shared learning rate, training at {_n(train_oh)} times LoRA's wall-clock time plus a "
             f"one-off probe ({_n(overhead)} end-to-end). Gradient effective rank varies "
             f"sharply with depth, and the rank floor removes the degenerate low-budget "
             f"failure seen for AdaLoRA."
@@ -833,11 +833,47 @@ def results(p, R: Results):
         "This table must be read with care, and it is reported here only to locate the study "
         "against the literature. The published rows use substantially longer training schedules and per-task "
         "learning-rate searches, both of which this study could not afford on a 30 GPU-hour "
-        "weekly budget. The honest conclusion is that absolute numbers here sit below published "
-        "figures because of the reduced schedule, and that only the within-study columns of "
-        f"{p.tab('main')} and {p.tab('tuned')}, which hold the protocol fixed across methods, "
-        "support a claim about relative method quality."
+        "weekly budget, so absolute numbers here sit below published figures."
     )
+
+    # The reproduction gap is reported per method because its asymmetry, not its
+    # size, is what qualifies the comparison against AdaLoRA.
+    pub = {"lora": {"mrpc": 89.7, "cola": 69.7, "rte": 85.2, "stsb": 91.6},
+           "adalora": {"mrpc": 90.4, "cola": 71.5, "rte": 88.1, "stsb": 91.6}}
+    gap = {}
+    for method, ref in pub.items():
+        d = {t: R.mean_std(t, method)[0] - v for t, v in ref.items()
+             if np.isfinite(R.mean_std(t, method)[0])}
+        gap[method] = d
+    if gap.get("lora") and gap.get("adalora"):
+        lw = min(gap["lora"].values())
+        aw_task = min(gap["adalora"], key=gap["adalora"].get)
+        aw = gap["adalora"][aw_task]
+        n_close = sum(1 for v in gap["adalora"].values() if v > -1.0)
+        p.para(
+            f"That shortfall is not shared equally by the two baselines, and the asymmetry "
+            f"qualifies this paper's one favourable margin. Fixed-rank LoRA reproduces its "
+            f"published figures on all four tasks, its worst case being {lw:+.2f} points. "
+            f"AdaLoRA reproduces or exceeds them on {n_close} of the four but falls "
+            f"{abs(aw):.1f} points short on {PRETTY.get(aw_task, aw_task)}. A baseline that "
+            f"matches its own paper on some tasks and not on others is exhibiting a tuning "
+            f"gap rather than a method gap. Two features of the protocol plausibly produce "
+            f"it. The learning rate is shared across methods, which is neutral between LoRA "
+            f"and AR-LoRA because neither changes shape during training, but AdaLoRA's own "
+            f"paper tunes it per task. The schedule is also short, and AdaLoRA spends it: on "
+            f"CB its allocator performs roughly seven budget updates in the whole run, so it "
+            f"is close to never allocating at all."
+        )
+        p.para(
+            f"The consequence is stated plainly. The margin over AdaLoRA in {p.tab('main')} "
+            f"is a margin at a shared learning rate and a reduced schedule, not a claim that "
+            f"AR-LoRA beats a well-tuned AdaLoRA; a learning-rate sweep for AdaLoRA matching "
+            f"the rank sweep already run for LoRA is the missing experiment, and Section 7 "
+            f"records it as such. The comparison against fixed-rank LoRA carries no equivalent "
+            f"caveat, because there the sweep was run and it moved the result against this "
+            f"paper's own method. Only the within-study columns of {p.tab('main')} and "
+            f"{p.tab('tuned')} support any claim about relative method quality."
+        )
 
 
 # --------------------------------------------------------------------------- #
@@ -888,7 +924,13 @@ def limitations(p, R: Results):
         "than those in the papers whose numbers appear in Section 5.8, which depresses absolute "
         "scores. A single learning rate is shared by all methods and tasks rather than swept "
         "per task; the sweep that was affordable was over rank, chosen because rank is the axis "
-        "the audits identify as decisive for this class of claim. The ablations run on a "
+        "the audits identify as decisive for this class of claim. That choice leaves one "
+        "asymmetry, and it is the clearest weakness of this evaluation: the fixed-rank "
+        "baseline was tuned over rank while AdaLoRA was not tuned at all, so the margin "
+        "reported over AdaLoRA is the least secure number in the paper. A per-task "
+        "learning-rate sweep for AdaLoRA, mirroring the rank sweep already run for LoRA, is "
+        "the single experiment most likely to change a conclusion here, and the released code "
+        "includes the grid that runs it. The ablations run on a "
         "subset of the tasks with two seeds rather than on the full grid, for the same "
         "reason, so they isolate the direction of each design choice more reliably than its "
         "magnitude. Only one backbone is studied, "
