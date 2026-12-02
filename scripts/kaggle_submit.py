@@ -194,8 +194,22 @@ def kaggle_cli() -> list[str]:
     return [exe] if exe else [sys.executable, "-m", "kaggle"]
 
 
-def run_kaggle(args: list[str], check: bool = True) -> subprocess.CompletedProcess:
-    proc = subprocess.run(kaggle_cli() + args, capture_output=True, text=True)
+def run_kaggle(args: list[str], check: bool = True,
+               timeout: float = 900) -> subprocess.CompletedProcess:
+    """Call the Kaggle CLI, never allowing it to block the loop indefinitely.
+
+    A hung call is indistinguishable from a slow one until it has outlasted any
+    plausible download, and an orchestrator that blocks forever silently stops
+    supervising a grid that is still burning quota. A timeout is reported as a
+    failed call so the caller's existing retry path handles it.
+    """
+    try:
+        proc = subprocess.run(kaggle_cli() + args, capture_output=True, text=True,
+                              timeout=timeout)
+    except subprocess.TimeoutExpired:
+        if check:
+            raise SystemExit(f"kaggle {' '.join(args)} timed out after {timeout:.0f}s")
+        return subprocess.CompletedProcess(args, 1, "", f"timed out after {timeout:.0f}s")
     if check and proc.returncode != 0:
         raise SystemExit(f"kaggle {' '.join(args)} failed:\n{proc.stdout}\n{proc.stderr}")
     return proc
@@ -458,7 +472,14 @@ def _check_auth(text: str) -> None:
 
 
 def token_minutes_left() -> float | None:
-    """Minutes before the OAuth token expires, or None if a permanent key is in use."""
+    """Minutes before the OAuth token expires, or None if a permanent key is in use.
+
+    An access_token outranks credentials.json, so a stale OAuth file left beside it
+    is inert. Reporting its expiry would send the loop into a browser login every
+    cycle to renew a credential nothing is reading.
+    """
+    if TOKEN_PATH.exists():
+        return None
     path = Path.home() / ".kaggle" / "credentials.json"
     if not path.exists():
         return None
