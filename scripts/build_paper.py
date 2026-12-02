@@ -215,15 +215,26 @@ class Paper:
         return p
 
     def equation(self, text: str, key: str = "") -> int:
-        """Centred equation with a right-aligned number."""
+        """Equation centred on the column, with its number out at the margin.
+
+        Both tab stops are needed. With only the right-hand one the opening tab
+        jumps straight to it, which right-aligns the formula against the margin
+        and leaves it jammed against its own number instead of centred.
+        """
         self.eq_n += 1
         p = self.doc.add_paragraph()
         pf = p.paragraph_format
+        pf.tab_stops.add_tab_stop(Inches(CONTENT_WIDTH_IN / 2), WD_TAB_ALIGNMENT.CENTER)
         pf.tab_stops.add_tab_stop(Inches(CONTENT_WIDTH_IN), WD_TAB_ALIGNMENT.RIGHT)
-        pf.space_before = Pt(4)
-        pf.space_after = Pt(4)
-        run = p.add_run("\t" + text + "\t(" + str(self.eq_n) + ")")
-        run.italic = True
+        pf.left_indent = 0
+        pf.first_line_indent = 0
+        pf.space_before = Pt(6)
+        pf.space_after = Pt(6)
+        body = p.add_run("\t" + text)
+        body.italic = True
+        # The tag identifies the equation, it is not part of the mathematics,
+        # so it stays upright the way journals set it.
+        p.add_run("\t(" + str(self.eq_n) + ")")
         return self.eq_n
 
     def figure(self, filename: str, caption: str, key: str, width_in: float = 6.4):
