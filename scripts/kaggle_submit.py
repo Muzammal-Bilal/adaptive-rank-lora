@@ -37,6 +37,8 @@ class Job:
     seeds: tuple[int, ...]
     budget_min: int
     note: str = ""
+    # Hold this job back until the named job has every record it needs.
+    defer_until: str = ""
 
 
 # Ordered by scientific priority: if quota runs out, the tail is what gets dropped.
@@ -55,7 +57,7 @@ JOBS: tuple[Job, ...] = (
     Job("ablate", "ablate", (), (1, 2), 300,
         "probe signal, rank floor, alpha mode, probe length"),
     Job("budget", "budget", (), (1, 2, 3), 240,
-        "low-data robustness; the AdaLoRA collapse regime"),
+        "low-data robustness; the AdaLoRA collapse regime", defer_until="ablate"),
 )
 # grid_full is kept in run_grid for anyone with more quota, but a full fine-tuning
 # reference supports no claim in the paper, so it is not scheduled here.
@@ -256,7 +258,8 @@ def cmd_plan(_args) -> int:
     total = sum(j.budget_min for j in JOBS)
     print(f"{'job':12s} {'grid':8s} {'budget':>7s}  note")
     for j in JOBS:
-        print(f"{j.name:12s} {j.grid:8s} {j.budget_min:5d}m  {j.note}")
+        wait = f" [waits for {j.defer_until}]" if j.defer_until else ""
+        print(f"{j.name:12s} {j.grid:8s} {j.budget_min:5d}m  {j.note}{wait}")
     print(f"\nworst case {total} min = {total / 60:.1f} GPU-hours (quota is 30/week)")
     print("Jobs are listed in priority order; drop from the bottom if quota runs short.")
     return 0
@@ -655,6 +658,12 @@ def _orchestrate_loop(args, username, jobs, fetched, deadline) -> int:
             if not pending[job.name]:
                 continue
             if states[job.name] in ("running", "queued"):
+                continue
+            if job.defer_until and pending.get(job.defer_until):
+                # Two sessions draw on one weekly quota at the same time, so running
+                # a lower-priority grid alongside a higher-priority one does not add
+                # throughput, it just splits the hours. If the quota runs out both
+                # end up half-finished instead of one being complete.
                 continue
             if states[job.name] in ("complete", "error"):
                 # Finished but short: re-push to pick up what it did not produce.

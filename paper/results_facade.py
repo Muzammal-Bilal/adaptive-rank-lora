@@ -29,6 +29,7 @@ METRIC_LABEL = {
     "accuracy": "Acc.", "f1": "F1", "f1_macro": "Macro-F1",
     "matthews": "MCC", "pearson": "Pearson r",
 }
+METHOD_LABEL = {"lora": "LoRA", "adalora": "AdaLoRA", "arlora": "AR-LoRA"}
 MISSING = "n/a"
 # The rank every method is budget-matched at; the sweep varies it for the baseline.
 R_REF = 8
@@ -88,6 +89,12 @@ class Results:
         sub = d[(d.task == task) & (d.method == method)]
         return int(sub.collapsed.sum()), int(len(sub))
 
+    def mean_with_collapsed(self, task: str, method: str) -> float:
+        """The mean a reader would get by not excluding collapsed runs."""
+        d = self.matched
+        sub = d[(d.task == task) & (d.method == method)] if not d.empty else d
+        return float(sub["primary"].mean() * 100) if not sub.empty else float("nan")
+
     def collapse_table(self) -> list[tuple[str, str, int, int]]:
         rows = []
         for task in self.tasks_present():
@@ -124,12 +131,22 @@ class Results:
             return []
         return [t for t in TASK_ORDER if t in set(self.core.task)]
 
-    def cell(self, task: str, method: str, r_ref: int = 8) -> np.ndarray:
+    def seeded(self, task: str, method: str, r_ref: int = 8) -> pd.DataFrame:
+        """Surviving runs for one cell, indexed by seed and ordered.
+
+        Collapsed runs are dropped here rather than at the point of averaging so
+        that every statistic in the paper - means, paired tests, figures - sees the
+        same set of runs and cannot disagree about which ones count.
+        """
         d = self.core
         if d.empty:
-            return np.array([])
+            return d
         sub = d[(d.task == task) & (d.method == method) & (d.r_ref == r_ref)]
-        return sub.sort_values("seed")["primary"].to_numpy() * 100
+        return sub[~sub.collapsed].sort_values("seed")
+
+    def cell(self, task: str, method: str, r_ref: int = 8) -> np.ndarray:
+        sub = self.seeded(task, method, r_ref)
+        return np.array([]) if sub.empty else sub["primary"].to_numpy() * 100
 
     def mean_std(self, task: str, method: str, r_ref: int = 8) -> tuple[float, float, int]:
         v = self.cell(task, method, r_ref)
@@ -142,7 +159,10 @@ class Results:
         if n == 0:
             self.gaps.append(f"no runs for {task}/{method}/r={r_ref}")
             return MISSING
-        return f"{m:.2f} ({s:.2f})"
+        n_bad, _ = self.collapse_counts(task, method)
+        # The reader has to be able to see that a cell rests on fewer seeds than the
+        # others, and why, without hunting for it in the caption.
+        return f"{m:.2f} ({s:.2f})" + (f" [{n_bad}c]" if n_bad else "")
 
     # ------------------------------------------------------------- baselines
     def best_fixed_rank(self, task: str) -> tuple[int, float] | None:
@@ -165,11 +185,18 @@ class Results:
 
     # ---------------------------------------------------------- significance
     def test(self, task: str, a: str = "arlora", b: str = "lora"):
-        va, vb = self.cell(task, a), self.cell(task, b)
-        n = min(va.size, vb.size)
-        if n < 3:
+        """Paired comparison over the seeds both methods completed without collapsing.
+
+        Truncating two lists to a common length would pair seed 1 of one method
+        with seed 3 of the other once a run is dropped, which silently destroys
+        the pairing the test depends on. Intersecting on seed keeps it.
+        """
+        sa = self.seeded(task, a).set_index("seed")["primary"]
+        sb = self.seeded(task, b).set_index("seed")["primary"]
+        shared = sa.index.intersection(sb.index)
+        if len(shared) < 3:
             return None
-        return compare(va[:n], vb[:n])
+        return compare(sa[shared].to_numpy() * 100, sb[shared].to_numpy() * 100)
 
     def win_loss(self, a: str = "arlora", b: str = "lora") -> tuple[int, int, int]:
         wins = losses = ties = 0

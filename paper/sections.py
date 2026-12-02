@@ -12,7 +12,7 @@ from docx.shared import Inches, Pt
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from literature import cite, reference_strings, studies_table_rows
-from results_facade import METRIC_LABEL, MISSING, PRETTY, Results
+from results_facade import METHOD_LABEL, METRIC_LABEL, MISSING, PRETTY, Results
 
 from arlora.data import TASKS
 
@@ -532,10 +532,39 @@ def results(p, R: Results):
         avg = [np.nanmean([R.mean_std(t, m)[0] for t in tasks]) for m in ("lora", "adalora", "arlora")]
         rows.append(["Average", "", _n(avg[0]), _n(avg[1]), _n(avg[2]),
                      _signed(avg[2] - avg[0])])
-    p.table(rows, f"Main comparison on {MODEL} at an identical trainable-parameter budget. "
-                  "Mean over five seeds with standard deviation in parentheses. "
-                  "Higher is better for every metric.",
+    collapses = R.collapse_table()
+    caption = (f"Main comparison on {MODEL} at an identical trainable-parameter budget. "
+               "Mean over five seeds with standard deviation in parentheses. "
+               "Higher is better for every metric.")
+    if collapses:
+        caption += (" A suffix [kc] marks a cell where k of the five seeds collapsed to the "
+                    "constant-prediction baseline and were excluded from the mean, as "
+                    "detailed below the table.")
+    p.table(rows, caption,
             key="main", widths=[1.0, 0.9, 1.3, 1.3, 1.4, 1.1], font_size=8.5)
+
+    if collapses:
+        by_task: dict[str, list[str]] = {}
+        for task, method, bad, n in collapses:
+            by_task.setdefault(task, []).append(f"{METHOD_LABEL.get(method, method)} {bad} of {n}")
+        detail = "; ".join(f"{PRETTY.get(t, t)}: {', '.join(v)}" for t, v in by_task.items())
+        total_bad = sum(bad for _, _, bad, _ in collapses)
+        p.para(
+            f"A minority of runs did not learn at all. Their test scores are not merely "
+            f"low but exactly equal to the score of the best constant prediction, which "
+            f"is the signature of an optimisation failure rather than of a weak method: "
+            f"{detail}. In total {total_bad} of "
+            f"{len(R.matched)} budget-matched runs collapsed, all on the same task and "
+            f"spread across all three methods, so this is a property of the task and the "
+            f"learning rate rather than of rank allocation. Such runs are excluded from "
+            f"the means above and the tests in Section 5.7, because averaging them in "
+            f"would not add noise but would pull every affected cell toward a baseline "
+            f"that reflects no method at all. Including them instead would report "
+            f"{', '.join(f'{PRETTY.get(t, t)} {R.mean_with_collapsed(t, 'lora'):.2f}' for t in by_task)} "
+            f"for LoRA, with a standard deviation several times the gap between methods. "
+            f"The collapse rate is reported here rather than suppressed, and its "
+            f"sensitivity to the learning rate is left to future work."
+        )
 
     if tasks:
         w, l, t_ = R.win_loss("arlora", "lora")
