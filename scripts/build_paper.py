@@ -209,7 +209,16 @@ class Paper:
                 if i == 0 and header_bold:
                     run.bold = True
                     self._shade(cell, "D9E2F3")
+        # A table that crosses a page break carries its header onto the next
+        # page, so the continuation rows stay readable. Word and the PDF
+        # exporter both honour tblHeader; python-docx has no API for it.
+        self._repeat_header(table.rows[0])
         return self.tab_n
+
+    @staticmethod
+    def _repeat_header(row):
+        pr = row._tr.get_or_add_trPr()
+        pr.append(OxmlElement("w:tblHeader"))
 
     @staticmethod
     def _shade(cell, hex_colour: str):
