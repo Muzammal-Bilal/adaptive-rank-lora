@@ -27,11 +27,16 @@ from arlora.data import TASKS  # noqa: E402
 
 KINDS = ["Wq", "Wk", "Wv", "Wo", "Wf1", "Wf2"]
 TASK_ORDER = ["cb", "rte", "mrpc", "stsb", "cola", "wic", "boolq"]
+R_REF = 8  # the rank every method is budget-matched at
 PRETTY = {
     "cb": "CB", "rte": "RTE", "mrpc": "MRPC", "stsb": "STS-B",
     "cola": "CoLA", "wic": "WiC", "boolq": "BoolQ", "sst2": "SST-2",
 }
 METHOD_LABEL = {"lora": "LoRA", "adalora": "AdaLoRA", "arlora": "AR-LoRA (ours)", "full": "Full FT"}
+METRIC_LABEL = {
+    "accuracy": "Accuracy", "f1": "F1", "f1_macro": "Macro-F1",
+    "matthews": "MCC", "pearson": "Pearson r",
+}
 COLORS = {"lora": "#4C72B0", "adalora": "#DD8452", "arlora": "#55A868", "full": "#8172B3"}
 
 plt.rcParams.update(
@@ -67,6 +72,17 @@ class Context:
             return None
         df = self.runs
         return df[(df.tag.isna() | (df.tag == "")) & df.train_n.isna() & (~df.diverged)]
+
+    def matched(self) -> pd.DataFrame | None:
+        """Core runs at the reference rank only, matching the manuscript's tables.
+
+        The rank sweep adds fixed-rank LoRA at r in {2, 4, 16}. Pooling those into
+        a per-method cost bar describes a baseline that was never run: it reports
+        LoRA's adapter size as a mean over four ranks, with an error bar wide
+        enough to span AdaLoRA, and so contradicts the table beside it.
+        """
+        core = self.core()
+        return core if core is None or core.empty else core[core.r_ref == R_REF]
 
     def save(self, fig, name: str) -> Path:
         path = self.figures / name
@@ -241,9 +257,15 @@ def fig_budget(ctx: Context):
             sd = g.std().reindex(xs).fillna(0).to_numpy() * 100
             ax.plot(xs, mu, marker="o", ms=4, lw=1.4, color=COLORS[method], label=METHOD_LABEL[method])
             ax.fill_between(xs, mu - sd, mu + sd, color=COLORS[method], alpha=0.16)
+        # A log axis is right for budgets that double, but its default decade
+        # labelling writes the four sizes as 3x10^2 and 6x10^2. Label the sizes
+        # that were actually run instead.
         ax.set_xscale("log")
+        ax.set_xticks(xs)
+        ax.set_xticklabels([f"{int(x):,}" for x in xs])
+        ax.minorticks_off()
         ax.set_xlabel("Training examples")
-        ax.set_ylabel(f"{TASKS[task].metric} (%)")
+        ax.set_ylabel(f"{METRIC_LABEL.get(TASKS[task].metric, TASKS[task].metric)} (%)")
         ax.set_title(PRETTY.get(task, task))
     axes[0][0].legend(fontsize=7, frameon=False)
     fig.tight_layout()
@@ -286,7 +308,7 @@ def fig_pareto(ctx: Context):
 # Figure 6: training cost
 # --------------------------------------------------------------------------- #
 def fig_cost(ctx: Context):
-    core = ctx.core()
+    core = ctx.matched()
     if core is None or core.empty:
         print("  [skip] fig6: no core runs")
         return None
@@ -295,15 +317,18 @@ def fig_cost(ctx: Context):
 
     rel = core.copy()
     rel["total_seconds"] = rel.train_seconds + rel.probe_seconds.fillna(0)
-    base = rel[rel.method == "lora"].groupby("task")["total_seconds"].mean()
-    rel["rel_time"] = rel.apply(
-        lambda r: r.total_seconds / base.get(r.task, np.nan), axis=1
-    )
+    # Cost is compared within a task and then averaged. Pooling raw seconds or
+    # megabytes across tasks of very different sizes buries the method effect
+    # under task-to-task spread, so the bars would differ while their error bars
+    # covered everything.
+    for col, src in (("rel_time", "total_seconds"), ("rel_mem", "peak_memory_mb")):
+        base = rel[rel.method == "lora"].groupby("task")[src].mean()
+        rel[col] = rel.apply(lambda r, s=src: getattr(r, s) / base.get(r.task, np.nan), axis=1)
 
     for ax, (col, label, scale) in zip(
         axes,
         [("rel_time", "Training time\n(relative to LoRA)", 1.0),
-         ("peak_memory_mb", "Peak GPU memory (MB)", 1.0),
+         ("rel_mem", "Peak GPU memory\n(relative to LoRA)", 1.0),
          ("adapter_params", "Adapter parameters (M)", 1e-6)],
     ):
         vals = [rel[rel.method == m][col].dropna() * scale for m in methods]
@@ -316,7 +341,7 @@ def fig_cost(ctx: Context):
         ax.set_xticks(range(len(methods)), [METHOD_LABEL[m].replace(" (ours)", "") for m in methods],
                       fontsize=7.5)
         ax.set_ylabel(label, fontsize=8)
-        if col == "rel_time":
+        if col.startswith("rel_"):
             ax.axhline(1.0, color="#888888", ls="--", lw=0.8)
     fig.tight_layout()
     return ctx.save(fig, "fig6_cost.png")
