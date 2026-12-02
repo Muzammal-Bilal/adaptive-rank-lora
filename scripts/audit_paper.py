@@ -16,7 +16,9 @@ from docx.text.paragraph import Paragraph
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "paper"))
+sys.path.insert(0, str(ROOT / "scripts"))
 
+from build_paper import paragraph_text  # noqa: E402
 from results_facade import MISSING  # noqa: E402
 
 ABSTRACT_PARTS = ("Objectives", "Methodology", "Results", "Conclusion")
@@ -111,7 +113,9 @@ def main() -> int:
 
     doc = Document(str(path))
     paras = [p for p in doc.paragraphs]
-    texts = [p.text.strip() for p in paras]
+    # Not p.text: that skips runs nested in a hyperlink, so the repository and
+    # dataset URLs would vanish and R8b/R8c would fail on a correct document.
+    texts = [paragraph_text(p).strip() for p in paras]
     tables = doc.tables
     a = Audit()
 

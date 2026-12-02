@@ -10,6 +10,7 @@ inventing a value. Figures are embedded from figures/, produced by make_figures.
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from pathlib import Path
 
@@ -17,6 +18,7 @@ from docx import Document
 from docx.enum.section import WD_SECTION
 from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_TAB_ALIGNMENT
+from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Inches, Pt, RGBColor
@@ -32,6 +34,37 @@ from arlora.data import TASKS  # noqa: E402
 
 BODY = "Times New Roman"
 CONTENT_WIDTH_IN = 6.5
+LINK_BLUE = "0563C1"
+
+# A URL ends at whitespace, but prose puts a full stop or a closing bracket
+# immediately after one. Those belong to the sentence, not the address, so the
+# match is trimmed rather than made more clever.
+URL_RE = re.compile(r"https?://\S+")
+URL_TRAIL = ".,;:)]"
+
+
+def paragraph_text(p) -> str:
+    """Every character a reader sees in a paragraph, hyperlinks included.
+
+    python-docx's `.text` joins only the runs that are direct children of the
+    paragraph. A hyperlink wraps its run in `w:hyperlink`, so its text is
+    invisible there, which would quietly drop URLs from the word count and from
+    anything that audits the document.
+
+    Tabs and breaks are separators, not decoration: the equations put one
+    between the formula and its number, so dropping them would run `(1)` onto
+    the formula and lose a word.
+    """
+    out = []
+    for node in p._p.iter():
+        tag = node.tag
+        if tag == qn("w:t"):
+            out.append(node.text or "")
+        elif tag == qn("w:tab"):
+            out.append("\t")
+        elif tag in (qn("w:br"), qn("w:cr")):
+            out.append("\n")
+    return "".join(out)
 
 
 # --------------------------------------------------------------------------- #
@@ -111,12 +144,58 @@ class Paper:
 
     def para(self, text: str, justify=True, size=11, italic=False):
         p = self.doc.add_paragraph()
-        if justify:
+        # A URL is one unbreakable token. When it does not fit in the space left
+        # on a line, justification pads the spaces before it until it does, which
+        # opens visible rivers across the line. Ragged right is the lesser evil.
+        if justify and not URL_RE.search(text):
             p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+        pos = 0
+        for m in URL_RE.finditer(text):
+            url = m.group(0).rstrip(URL_TRAIL)
+            if m.start() > pos:
+                self._plain(p, text[pos:m.start()], size, italic)
+            self._hyperlink(p, url, size)
+            pos = m.start() + len(url)
+        if pos < len(text):
+            self._plain(p, text[pos:], size, italic)
+        return p
+
+    @staticmethod
+    def _plain(p, text: str, size: float, italic: bool):
         run = p.add_run(text)
         run.font.size = Pt(size)
         run.italic = italic
-        return p
+        return run
+
+    @staticmethod
+    def _hyperlink(p, url: str, size: float):
+        """A real clickable hyperlink; python-docx has no API for one.
+
+        The URL is stored once as an external relationship of the part and the
+        run refers to it by id, which is what makes it resolve in Word and
+        survive the export to PDF as a live link rather than blue text.
+        """
+        r_id = p.part.relate_to(url, RT.HYPERLINK, is_external=True)
+        link = OxmlElement("w:hyperlink")
+        link.set(qn("r:id"), r_id)
+        run = OxmlElement("w:r")
+        pr = OxmlElement("w:rPr")
+        colour = OxmlElement("w:color")
+        colour.set(qn("w:val"), LINK_BLUE)
+        underline = OxmlElement("w:u")
+        underline.set(qn("w:val"), "single")
+        sz = OxmlElement("w:sz")
+        sz.set(qn("w:val"), str(int(size * 2)))  # half-points
+        for el in (colour, underline, sz):
+            pr.append(el)
+        run.append(pr)
+        t = OxmlElement("w:t")
+        t.text = url
+        t.set(qn("xml:space"), "preserve")
+        run.append(t)
+        link.append(run)
+        p._p.append(link)
+        return link
 
     def labelled(self, label: str, text: str):
         """A run of bold label text followed by body text, used in the abstract."""
@@ -282,7 +361,7 @@ class Paper:
                 "algorithms": dict(self.algorithms)}
 
     def word_count(self) -> int:
-        n = sum(len(p.text.split()) for p in self.doc.paragraphs)
+        n = sum(len(paragraph_text(p).split()) for p in self.doc.paragraphs)
         for t in self.doc.tables:
             for row in t.rows:
                 for c in row.cells:

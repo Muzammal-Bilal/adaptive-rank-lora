@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 
 from docx import Document
@@ -9,6 +10,9 @@ from docx.table import Table
 from docx.text.paragraph import Paragraph
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+from build_paper import paragraph_text  # noqa: E402
 
 
 def iter_blocks(doc):
@@ -32,8 +36,9 @@ def main() -> int:
     lines = []
     for block in iter_blocks(doc):
         if isinstance(block, Paragraph):
-            if block.text.strip():
-                lines.append(block.text)
+            text = paragraph_text(block)
+            if text.strip():
+                lines.append(text)
         else:
             for row in block.rows:
                 lines.append("    | " + " | ".join(c.text for c in row.cells))
