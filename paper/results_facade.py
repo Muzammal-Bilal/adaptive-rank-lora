@@ -30,6 +30,8 @@ METRIC_LABEL = {
     "matthews": "MCC", "pearson": "Pearson r",
 }
 MISSING = "n/a"
+# The rank every method is budget-matched at; the sweep varies it for the baseline.
+R_REF = 8
 
 
 @dataclass
@@ -61,10 +63,24 @@ class Results:
     # ---------------------------------------------------------------- slices
     @property
     def core(self) -> pd.DataFrame:
+        """Every untagged full-data run, at any rank: this is what the sweep feeds."""
         if self.df.empty:
             return self.df
         d = self.df
         return d[(d.tag == "") & d.train_n.isna() & (~d.diverged.fillna(False))]
+
+    @property
+    def matched(self) -> pd.DataFrame:
+        """The budget-matched comparison only, at the reference rank.
+
+        The rank sweep contributes extra fixed-rank LoRA runs at r in {2, 4, 16}.
+        They belong in `core`, which is where the tuned baseline is chosen from,
+        but averaging cost or parameter counts over them would describe a LoRA
+        that is not the one AR-LoRA is matched against: a mean over four ranks
+        understates the r=8 baseline and makes the comparison meaningless.
+        """
+        d = self.core
+        return d if d.empty else d[d.r_ref == R_REF]
 
     def tasks_present(self) -> list[str]:
         if self.core.empty:
@@ -144,7 +160,7 @@ class Results:
 
     # ----------------------------------------------------------------- costs
     def cost(self, method: str) -> dict[str, float]:
-        d = self.core
+        d = self.matched
         if d.empty:
             return {}
         sub = d[d.method == method]
@@ -169,7 +185,7 @@ class Results:
         return int(len(self.df))
 
     def _ratio_vs_lora(self, method: str, column: str) -> float:
-        d = self.core
+        d = self.matched
         if d.empty:
             return float("nan")
         d = d.copy()
@@ -196,7 +212,7 @@ class Results:
 
     def probe_share(self) -> float:
         """Probe time as a fraction of AR-LoRA's own training time."""
-        d = self.core
+        d = self.matched
         sub = d[d.method == "arlora"] if not d.empty else d
         if sub.empty or not sub.train_seconds.sum():
             return float("nan")
