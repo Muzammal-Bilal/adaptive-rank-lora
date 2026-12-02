@@ -631,6 +631,12 @@ def _orchestrate_loop(args, username, jobs, fetched, deadline) -> int:
             if name in fetched:
                 continue
             job = BY_NAME[name]
+            if not pending_runs(job):
+                # Already has every record. Downloading a finished kernel's output
+                # costs minutes, and a restarted orchestrator would otherwise pay
+                # that for every job it has ever completed before doing any work.
+                fetched.add(name)
+                continue
             if states[name] == "complete":
                 cmd_fetch(argparse.Namespace(job=name, no_commit=False))
             else:
