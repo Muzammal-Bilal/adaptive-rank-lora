@@ -38,6 +38,7 @@ class RunConfig:
     alpha_mode: str = "proportional"
     probe_signal: str = "erank"
     probe_batches: int = 64
+    probe_batch_size: int = 8
     probe_head_warmup: int = 20
     lr: float = 5e-4
     head_lr: float | None = None
@@ -131,13 +132,21 @@ def run(cfg: RunConfig) -> RunResult:
                 scores=heuristic_scores(targets, cfg.probe_signal), eranks={}, sensitivities={}
             )
         else:
-            probe_loader = _make_loader(ds["train"], collator, batch_size, True, cfg.seed + 1)
+            # The probe backpropagates in fp32, outside the Trainer's mixed-precision
+            # path, so its activations cost roughly twice what a training step does.
+            # On the longest sequences that is enough to exhaust a 16 GB card. Smaller
+            # batches cost proportionally less memory and change nothing: the probe
+            # accumulates 1/N-scaled gradients, so splitting the same examples across
+            # more batches yields the identical mean gradient.
+            probe_bs = min(batch_size, cfg.probe_batch_size)
+            split = max(1, batch_size // probe_bs)
+            probe_loader = _make_loader(ds["train"], collator, probe_bs, True, cfg.seed + 1)
             probe_result = run_probe(
                 base,
                 probe_loader,
                 targets,
                 device,
-                n_batches=min(cfg.probe_batches, steps_per_epoch * 4),
+                n_batches=min(cfg.probe_batches, steps_per_epoch * 4) * split,
                 signal=cfg.probe_signal,
                 head_warmup_steps=cfg.probe_head_warmup,
             )

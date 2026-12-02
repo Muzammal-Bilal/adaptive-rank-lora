@@ -58,6 +58,14 @@ def run_isolated(cfg, args) -> tuple[bool, str]:
     tail = (proc.stdout or "").strip().splitlines()
     if result_path(cfg).exists():
         return True, tail[-1].split("... ")[-1] if tail else "done"
+
+    # Keep the child's whole traceback. Summarising it to one line is enough to see
+    # that a run failed and never enough to see why, and the process it came from
+    # is already gone by the time anyone reads the summary.
+    log = Path(args.output_dir) / "_tracebacks" / f"{result_path(cfg).stem}.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text((proc.stdout or "") + "\n--- stderr ---\n" + (proc.stderr or ""),
+                   encoding="utf-8")
     err = (proc.stderr or "").strip().splitlines()
     for line in reversed(err):
         if line and not line.startswith(" "):
