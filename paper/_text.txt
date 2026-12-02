@@ -94,11 +94,11 @@ Table 1. Comparison of representative parameter-efficient fine-tuning studies. '
 
 Let the frozen backbone contain N adaptable linear maps with weights W₀⁽ⁱ⁾ of shape d_out⁽ⁱ⁾ × d_in⁽ⁱ⁾. LoRA replaces the forward map by
 
-	h = W₀⁽ⁱ⁾ x + (αᵢ / rᵢ) Bᵢ Aᵢ x,   Aᵢ ∈ ℝ^{rᵢ×d_in}, Bᵢ ∈ ℝ^{d_out×rᵢ}	(1)
+			h = W₀⁽ⁱ⁾ x + (αᵢ / rᵢ) Bᵢ Aᵢ x,   Aᵢ ∈ ℝ^{rᵢ×d_in}, Bᵢ ∈ ℝ^{d_out×rᵢ}	(1)
 
 where rᵢ is the rank of module i and αᵢ its scaling. Equation (1) costs cᵢ rᵢ trainable parameters with cᵢ = d_in⁽ⁱ⁾ + d_out⁽ⁱ⁾. Fixed-rank LoRA sets rᵢ = r_ref for all i, so its total cost is
 
-	P = Σᵢ cᵢ r_ref	(2)
+			P = Σᵢ cᵢ r_ref	(2)
 
 Rank allocation is the problem of choosing {rᵢ} to maximise task performance subject to Σᵢ cᵢ rᵢ ≤ P. Note that the constraint is on parameters, not on total rank: in DeBERTaV3-base a feed-forward projection costs 3840 parameters per unit of rank against 1536 for an attention projection, so equalising rank would not equalise cost and any comparison against LoRA would be confounded.
 
@@ -106,11 +106,11 @@ Rank allocation is the problem of choosing {rᵢ} to maximise task performance s
 
 Before any adapter is created, the backbone is run over N_b mini-batches and the task gradient of each adaptable matrix is accumulated:
 
-	Gᵢ = (1/N_b) Σ_b ∂ℒ_b / ∂W₀⁽ⁱ⁾	(3)
+			Gᵢ = (1/N_b) Σ_b ∂ℒ_b / ∂W₀⁽ⁱ⁾	(3)
 
 The randomly initialised classification head would otherwise inject noise into every encoder gradient, so the head alone is trained for a short warm-up with the backbone frozen before the probe is taken; Section 5.6 ablates this choice. Let σ₁ ≥ σ₂ ≥ … be the singular values of Gᵢ and p_k = σ_k / Σ_j σ_j. The allocation signal is the effective rank [21]:
 
-	ρᵢ = exp( − Σ_k p_k log p_k )	(4)
+			ρᵢ = exp( − Σ_k p_k log p_k )	(4)
 
 Equation (4) returns 1 when the gradient is rank one and min(d_in, d_out) when its spectrum is flat, and it is invariant under Gᵢ → cGᵢ for any c > 0. That invariance is the substantive difference from sensitivity scores: ρᵢ cannot be inflated by a module simply having large gradients. The probe is performed once and its cost is dominated by N_b forward-backward passes plus N singular-value decompositions of matrices no larger than 3072 × 768.
 
@@ -118,11 +118,11 @@ Equation (4) returns 1 when the gradient is rank one and min(d_in, d_out) when i
 
 Ideal ranks are set proportional to the signal and scaled to exhaust the budget:
 
-	rᵢ* = κ ρᵢ,   κ = P / Σⱼ cⱼ ρⱼ	(5)
+			rᵢ* = κ ρᵢ,   κ = P / Σⱼ cⱼ ρⱼ	(5)
 
 Because κ is defined by the budget, a uniform signal gives rᵢ* = r_ref for every module, so AR-LoRA degenerates exactly to LoRA when the measurement is uninformative. Integer ranks are then obtained by water-filling: every module starts at the floor r_min, and each additional unit of rank is given to whichever module is currently furthest below its ideal rank and still affordable,
 
-	i* = argmax_{i : rᵢ < r_max, Σ c r + cᵢ ≤ P} (rᵢ* − rᵢ)	(6)
+			i* = argmax_{i : rᵢ < r_max, Σ c r + cᵢ ≤ P} (rᵢ* − rᵢ)	(6)
 
 The floor r_min ≥ 2 is the structural safeguard. AdaLoRA's allocator can drive a module's effective rank to zero, which is the degenerate state observed in the low-budget audit [20]; under equation (6) no module can ever fall below r_min. Scalings are set proportional to rank, αᵢ = α_ref rᵢ / r_ref, which holds the effective update scale αᵢ/rᵢ constant so that measured differences are attributable to allocation rather than to a per-module change in step size, a confound highlighted by [19].
 

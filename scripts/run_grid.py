@@ -82,6 +82,11 @@ SMALL_TASKS = ["cb", "rte", "cola"]
 # and measured timings put the full plan over the 30 GPU-hour weekly quota, so the
 # ablation grid runs on the two cheap tasks and the paper says so.
 ABLATION_TASKS = ["cb", "rte"]
+# The tasks where AdaLoRA at the shared learning rate falls furthest below the
+# numbers its own paper reports, which is where an untuned baseline would do the
+# most damage to a comparison.
+ADALR_TASKS = ["cb", "rte", "wic", "boolq"]
+ADALR_VALUES = [1e-4, 3e-4, 1e-3]
 DEFAULT_SEEDS = [1, 2, 3, 4, 5]
 
 
@@ -99,6 +104,37 @@ def grid_sweep(seeds):
 def grid_lr(seeds):
     for task, method, lr in product(["rte", "cola"], ["lora", "arlora"], [3e-4, 5e-4, 1e-3]):
         yield RunConfig(task=task, method=method, lr=lr, seed=seeds[0], tag=f"lr{lr:g}")
+
+
+def grid_adalr(seeds):
+    """Tuned AdaLoRA baseline.
+
+    The fixed-rank baseline is swept over rank, so a comparison against AdaLoRA
+    is only symmetric if AdaLoRA is swept over the axis that matters to it. Its
+    own paper tunes the learning rate per task; this study shares one rate
+    across every method, which is neutral between LoRA and AR-LoRA but need not
+    be neutral towards an allocator that updates its own ranks. Sweeping it here
+    makes the reported margin a margin over AdaLoRA at its best, not over
+    AdaLoRA at someone else's learning rate.
+    """
+    for task, lr, seed in product(ADALR_TASKS, ADALR_VALUES, seeds[:2]):
+        yield RunConfig(task=task, method="adalora", lr=lr, seed=seed, tag=f"adalr{lr:g}")
+
+
+def grid_adalr_confirm(seeds):
+    """Remaining seeds at whichever rate the sweep chose, read back from results."""
+    import json as _json
+
+    best = ROOT / "results" / "adalora_best_lr.json"
+    if not best.exists():
+        return
+    for task, lr in _json.loads(best.read_text(encoding="utf-8")).items():
+        for seed in seeds:
+            # 5e-4 at any seed is already in the core grid, as is the sweep's own pair.
+            if abs(float(lr) - 5e-4) < 1e-12:
+                continue
+            yield RunConfig(task=task, method="adalora", lr=float(lr), seed=seed,
+                            tag=f"adalr{float(lr):g}")
 
 
 def grid_budget(seeds):
@@ -133,6 +169,8 @@ GRIDS = {
     "core": grid_core,
     "sweep": grid_sweep,
     "lr": grid_lr,
+    "adalr": grid_adalr,
+    "adalr_confirm": grid_adalr_confirm,
     "budget": grid_budget,
     "ablate": grid_ablate,
     "full": grid_full,

@@ -58,6 +58,13 @@ JOBS: tuple[Job, ...] = (
         "probe signal, rank floor, alpha mode, probe length"),
     Job("budget", "budget", (), (1, 2, 3), 240,
         "low-data robustness; the AdaLoRA collapse regime", defer_until="ablate"),
+    # The AdaLoRA sweep is the counterpart of the LoRA rank sweep. Without it the
+    # one margin this work reports in its own favour is a margin over a baseline
+    # running at a learning rate chosen for a different method.
+    Job("adalr_small", "adalr", ("cb", "rte", "wic"), (1, 2), 240,
+        "tuned AdaLoRA baseline, cheap tasks"),
+    Job("adalr_boolq", "adalr", ("boolq",), (1, 2), 360,
+        "tuned AdaLoRA baseline, the expensive task"),
 )
 # grid_full is kept in run_grid for anyone with more quota, but a full fine-tuning
 # reference supports no claim in the paper, so it is not scheduled here.
